@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Case · Evidence Folder</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; }
+  body {
+    min-height: 100vh; display: grid; place-items: center;
+    background-image: radial-gradient(circle at 30% 20%, #2a2723 0%, #1c1a17 60%);
+    background-color: #1c1a17;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  body.embedded { background: transparent; background-image: none; }
+  body.embedded .file-btn { display: none; }
+
+  .file-btn {
+    position: relative;
+    width: 180px; height: 200px;
+    border: 1px solid #b8a366;
+    border-radius: 4px;
+    background: linear-gradient(180deg, #e6d49b 0%, #d4bd7e 100%);
+    box-shadow: inset 0 0 40px rgba(120,90,30,.18), 0 14px 30px rgba(0,0,0,.5);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    cursor: pointer; color: #3a2f1a;
+    font-family: inherit; font-weight: 700;
+    letter-spacing: 1px; font-size: 13px;
+    transition: transform .45s cubic-bezier(.3,.9,.3,1), opacity .35s ease;
+  }
+  .file-btn::before {
+    content: "";
+    position: absolute;
+    top: -12px; left: 16px;
+    width: 70px; height: 14px;
+    background: linear-gradient(180deg, #e6d49b 0%, #d4bd7e 100%);
+    border: 1px solid #b8a366; border-bottom: none;
+    border-radius: 6px 6px 0 0;
+  }
+  .file-btn .icon { font-size: 54px; line-height: 1; }
+  .file-btn .sub { font-size: 10px; letter-spacing: 2px; color: #6a5426; margin-top: 2px; }
+  .file-btn.opening { transform: scale(.4) rotate(-8deg); opacity: 0; pointer-events: none; }
+
+  .overlay {
+    position: fixed; inset: 0;
+    display: grid; place-items: center;
+    background: rgba(0,0,0,.72);
+    opacity: 0; pointer-events: none;
+    transition: opacity .4s ease;
+    perspective: 2600px;
+    z-index: 10;
+    touch-action: none;
+  }
+  .overlay.open { opacity: 1; pointer-events: auto; }
+
+  .book {
+    position: relative;
+    width: 680px; height: 460px;
+    transform: translateX(-170px);
+    transform-style: preserve-3d;
+    transition: transform .7s cubic-bezier(.2,.8,.2,1), box-shadow .6s ease;
+    box-shadow: 0 10px 34px rgba(0,0,0,0);
+    user-select: none; -webkit-user-select: none;
+    will-change: transform;
+  }
+  .book.open { transform: translateX(0); box-shadow: 0 10px 34px rgba(0,0,0,.55); }
+
+  .base-right {
+    position: absolute; top: 0; left: 340px;
+    width: 340px; height: 100%;
+    background: linear-gradient(180deg, #e6d49b 0%, #d4bd7e 100%);
+    border: 1px solid #b8a366;
+    border-radius: 0 4px 4px 0;
+    box-shadow: inset 0 0 40px rgba(120,90,30,.18);
+    z-index: 1;
+  }
+
+  .leaf {
+    position: absolute; top: 0; left: 340px;
+    width: 340px; height: 100%;
+    transform-origin: left center;
+    transform-style: preserve-3d;
+    transition: transform .8s cubic-bezier(.3,.9,.3,1);
+    will-change: transform;
+  }
+  .leaf.flipped { transform: rotateY(-180deg); }
+
+  .face {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #f4ecd3 0%, #ece2c2 100%);
+    color: #2f2716;
+    border: 1px solid #b8a366;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border-radius: 0 4px 4px 0;
+    font-family: 'Courier New', monospace;
+  }
+  .face.back { transform: rotateY(180deg); border-radius: 4px 0 0 4px; }
+
+  /* ---------- cover ---------- */
+  .face.cover {
+    background:
+      repeating-linear-gradient(115deg, rgba(120,90,30,.05) 0 3px, transparent 3px 9px),
+      linear-gradient(180deg, #e6d49b 0%, #d4bd7e 100%);
+    flex-direction: column; align-items: stretch; justify-content: space-between;
+    padding: 44px 26px 26px;
+    color: #3a2f1a;
+  }
+  .face.cover .case-top {
+    font-size: 11px; letter-spacing: 2px; color: #5a4420;
+    border-bottom: 2px solid #8a7440;
+    padding-bottom: 6px;
+    display: flex; justify-content: space-between;
+  }
+  .face.cover.has-avatar .case-top { padding-right: 62px; }
+
+  .face.cover .stamp {
+    align-self: center;
+    border: 3px double #b91c1c; color: #b91c1c;
+    padding: 10px 22px;
+    font-size: 30px; font-weight: 900; letter-spacing: 6px;
+    transform: rotate(-9deg); opacity: .8;
+    border-radius: 4px;
+    text-shadow: 0 0 3px rgba(185,28,28,.45);
+    margin-top: 30px;
+  }
+  .face.cover .case-bottom {
+    font-size: 11px; letter-spacing: 2px; color: #5a4420;
+    border-top: 2px solid #8a7440;
+    padding-top: 6px;
+    display: flex; justify-content: space-between;
+  }
+
+  /* ---------- COVER AVATAR ---------- */
+  .face.cover .cover-avatar {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid #b8a366;
+    background: #e6d49b;
+    box-shadow:
+      inset 0 0 0 2px rgba(255,255,255,.4),
+      0 3px 7px rgba(0,0,0,.45);
+    z-index: 3;
+  }
+  .face.cover .cover-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+
+  /* side folder tab (both faces of the cover leaf) */
+  .face.cover::after,
+  .face.cover + .face.back::after {
+    content: "";
+    position: absolute;
+    top: 36%;
+    width: 14px; height: 64px;
+    background:
+      repeating-linear-gradient(115deg, rgba(120,90,30,.05) 0 3px, transparent 3px 9px),
+      linear-gradient(90deg, #d4bd7e 0%, #e6d49b 100%);
+    border: 1px solid #b8a366;
+    box-shadow:
+      inset 0 0 20px rgba(120,90,30,.18),
+      3px 3px 8px rgba(0,0,0,.35);
+  }
+  .face.cover::after { right: -14px; left: auto; border-left: none; border-radius: 0 8px 8px 0; }
+  .face.cover + .face.back::after {
+    left: -14px; right: auto; border-right: none; border-radius: 8px 0 0 8px;
+    background:
+      repeating-linear-gradient(115deg, rgba(120,90,30,.08) 0 3px, transparent 3px 9px),
+      linear-gradient(90deg, #cbb47a 0%, #ddca90 100%);
+  }
+
+  /* ---------- item page ---------- */
+  .face.evidence-item {
+    background:
+      repeating-linear-gradient(180deg, transparent 0 27px, rgba(120,90,30,.18) 27px 28px),
+      linear-gradient(180deg, #f4ecd3 0%, #ece2c2 100%);
+    flex-direction: column; align-items: flex-start; justify-content: flex-start;
+    padding: 30px 26px;
+    font-size: 14px; color: #2f2716; line-height: 28px;
+  }
+  .face.evidence-item .pg-title {
+    align-self: stretch; text-align: center;
+    font-size: 13px; font-weight: 900; letter-spacing: 4px;
+    color: #4a3413;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.55), rgba(184,163,102,.12)),
+      #efe4c4;
+    border: 1px solid #b8a366;
+    border-top: 3px double #8a7440;
+    border-bottom: 3px double #8a7440;
+    padding: 12px 30px; margin-bottom: 16px;
+    text-shadow: 0 1px 0 rgba(255,255,255,.8), 0 -1px 0 rgba(0,0,0,.06);
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,.5),
+      inset 0 2px 8px rgba(120,90,30,.18),
+      0 1px 2px rgba(0,0,0,.08);
+    position: relative;
+    min-height: 76px; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  .face.evidence-item .pg-title::before,
+  .face.evidence-item .pg-title::after {
+    content: "";
+    position: absolute; top: 50%;
+    width: 8px; height: 8px;
+    background: #b91c1c;
+    transform: translateY(-50%) rotate(45deg);
+    opacity: .65;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.6), 0 0 0 2px rgba(185,28,28,.25);
+  }
+  .face.evidence-item .pg-title::before { left: 12px; }
+  .face.evidence-item .pg-title::after  { right: 12px; }
+
+  .face.evidence-item .img-wrap {
+    flex: 1 1 auto; width: 100%; min-height: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 6px 0;
+  }
+  .face.evidence-item .img-wrap img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 15px 15px rgba(0,0,0,0.5));
+    pointer-events: none;
+    -webkit-user-drag: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  .face.evidence-item .img-wrap.no-img {
+    font-size: 26px; font-weight: 900; letter-spacing: 3px;
+    color: #8a7440; text-align: center;
+    padding: 0 20px;
+    line-height: 1.4;
+    text-transform: uppercase;
+    text-shadow: 0 1px 0 rgba(255,255,255,.6);
+  }
+
+  .pg-num {
+    position: absolute; bottom: 12px; right: 18px;
+    font-size: 10px; letter-spacing: 2px; color: #6a5426;
+  }
+
+  .leaf-tab {
+    position: absolute;
+    top: -24px;
+    min-width: 118px;
+    height: 30px;
+    padding: 0 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Courier New', monospace;
+    font-size: 10px; font-weight: 700; letter-spacing: 2px;
+    color: #5a4420;
+    background: linear-gradient(180deg, #e6d49b 0%, #d4bd7e 100%);
+    border: 1px solid #b8a366;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 2;
+  }
+  .face.back .leaf-tab {
+    background: linear-gradient(180deg, #dcc98f 0%, #cdb87a 100%);
+    box-shadow:
+      inset 0 -1px 0 rgba(255,255,255,.35),
+      inset 0 2px 3px rgba(120,90,30,.20);
+  }
+
+  .face.end-page {
+    background:
+      repeating-linear-gradient(180deg, transparent 0 27px, rgba(120,90,30,.18) 27px 28px),
+      linear-gradient(180deg, #f4ecd3 0%, #ece2c2 100%);
+    flex-direction: column; align-items: center; justify-content: center;
+    padding: 30px 26px;
+    text-align: center;
+    color: #5a4420;
+  }
+  .face.end-page .end-stamp {
+    border: 3px double #b91c1c; color: #b91c1c;
+    padding: 14px 34px;
+    font-size: 26px; font-weight: 900; letter-spacing: 8px;
+    transform: rotate(-7deg); opacity: .8;
+    border-radius: 4px;
+    text-shadow: 0 0 3px rgba(185,28,28,.45);
+    margin-bottom: 26px;
+  }
+  .face.end-page .end-line {
+    font-size: 11px; letter-spacing: 4px; font-weight: 700; color: #6a5426;
+    border-top: 2px solid #8a7440; border-bottom: 2px solid #8a7440;
+    padding: 10px 0; width: 70%;
+  }
+  .face.end-page .end-note {
+    font-size: 10px; letter-spacing: 3px; color: #8a7440; margin-top: 18px;
+  }
+
+  .hint {
+    position: fixed; bottom: 16px; left: 0; right: 0;
+    text-align: center; color: #8a7f65; font-size: 12px;
+    letter-spacing: 1px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+  <button class="file-btn" id="fileBtn">
+    <span class="icon">📁</span>
+    <span>EVIDENCE</span>
+    <span class="sub">DO NOT TAMPER</span>
+  </button>
+
+  <div class="overlay" id="overlay">
+    <div class="book" id="book">
+      <div class="base-right"></div>
+      <!-- leaves are injected by JS -->
+    </div>
+  </div>
+
+  <p class="hint">SWIPE OR TAP LEFT / RIGHT · ESC OR CLICK OUTSIDE TO CLOSE</p>
+
+<script>
+(function () {
+  const fileBtn = document.getElementById('fileBtn');
+  const overlay = document.getElementById('overlay');
+  const book    = document.getElementById('book');
+
+  const params     = new URLSearchParams(location.search);
+  const isEmbedded = params.get('embed') === '1' || window.self !== window.top;
+
+  if (isEmbedded) document.body.classList.add('embedded');
+
+  let leaves      = [];
+  let currentLeaf = 0;
+  let flipZ       = 100;
+  let busy        = false;
+
+  const TAB_LEFTS  = [168, 28, 128, 10, 200, 60, 90, 150];
+  const TAB_WIDTH  = 118;
+  const LEAF_WIDTH = 340;
+
+  function buildBook(payload) {
+    currentLeaf = 0;
+    flipZ       = 100;
+    busy        = false;
+    leaves      = [];
+
+    book.querySelectorAll('.leaf').forEach(l => l.remove());
+
+    payload = payload || {};
+    const means = Array.isArray(payload.means) ? payload.means : [];
+    const clues = Array.isArray(payload.clues) ? payload.clues : [];
+
+    const items = [];
+    let mCount = 0, cCount = 0, pageNum = 1;
+    means.forEach(m => {
+      mCount++; pageNum++;
+      items.push({
+        kind: 'means', name: m.name || '—', image: m.image || null,
+        tab: 'MEANS-' + mCount, page: pageNum
+      });
+    });
+    clues.forEach(c => {
+      cCount++; pageNum++;
+      items.push({
+        kind: 'clue', name: c.name || '—', image: c.image || null,
+        tab: 'CLUE-' + cCount, page: pageNum
+      });
+    });
+
+    const pages = [{ type: 'cover', avatar: payload.avatar || null }];
+    items.forEach(it => pages.push({ type: 'item', ...it }));
+    pages.push({ type: 'end' });
+    if (pages.length % 2 !== 0) pages.push({ type: 'blank' });
+
+    const leafData = [];
+    for (let i = 0; i < pages.length; i += 2) {
+      leafData.push({ front: pages[i], back: pages[i + 1] });
+    }
+
+    const totalLeaves = leafData.length;
+
+    for (let i = totalLeaves - 1; i >= 0; i--) {
+      const leafEl = buildLeafEl(leafData[i], i, totalLeaves);
+      book.appendChild(leafEl);
+    }
+
+    const domLeaves = Array.from(book.querySelectorAll('.leaf'));
+    leaves = domLeaves.reverse();
+    leaves.forEach(l => {
+      l.dataset.origZ = l.style.zIndex;
+      l._zTimer = null;
+    });
+  }
+
+  function buildLeafEl(leafData, flipIndex, totalLeaves) {
+    const leafEl = document.createElement('div');
+    leafEl.className = 'leaf';
+    const z = totalLeaves - flipIndex;
+    leafEl.style.zIndex = String(z);
+    leafEl.dataset.origZ = String(z);
+
+    const frontTabLeft = TAB_LEFTS[flipIndex % TAB_LEFTS.length];
+    const backTabLeft  = LEAF_WIDTH - frontTabLeft - TAB_WIDTH;
+
+    const frontEl = buildFaceEl(leafData.front, 'front', frontTabLeft, backTabLeft);
+    leafEl.appendChild(frontEl);
+
+    const backEl = buildFaceEl(leafData.back, 'back', frontTabLeft, backTabLeft);
+    leafEl.appendChild(backEl);
+
+    return leafEl;
+  }
+
+  function buildFaceEl(pageData, side, frontTabLeft, backTabLeft) {
+    const faceEl = document.createElement('div');
+    faceEl.className = 'face' + (side === 'back' ? ' back' : '');
+
+    if (!pageData) return faceEl;
+
+    if (pageData.type === 'cover') {
+      faceEl.classList.add('cover');
+      if (pageData.avatar) faceEl.classList.add('has-avatar');
+
+      /* CASE FILE tab on the front face */
+      if (side === 'front') {
+        const tab = document.createElement('div');
+        tab.className = 'leaf-tab';
+        tab.textContent = 'CASE FILE';
+        tab.style.left = 'auto';
+        tab.style.right = '22px';
+        tab.style.minWidth = '122px';
+        tab.style.height = '32px';
+        faceEl.appendChild(tab);
+      }
+
+      /* Avatar — only on the front face */
+      if (side === 'front' && pageData.avatar) {
+        const av = document.createElement('div');
+        av.className = 'cover-avatar';
+        const img = document.createElement('img');
+        img.src = pageData.avatar;
+        img.alt = '';
+        img.draggable = false;
+        img.addEventListener('error', () => { av.style.display = 'none'; });
+        av.appendChild(img);
+        faceEl.appendChild(av);
+      }
+
+      const top = document.createElement('div');
+      top.className = 'case-top';
+      top.innerHTML = '<span>DEPT. OF INVESTIGATION</span><span>#2024-0917</span>';
+      faceEl.appendChild(top);
+
+      const stamp = document.createElement('div');
+      stamp.className = 'stamp';
+      stamp.textContent = 'EVIDENCE';
+      faceEl.appendChild(stamp);
+
+      const bot = document.createElement('div');
+      bot.className = 'case-bottom';
+      bot.innerHTML = '<span>SEALED</span><span>AUTHORIZED ONLY</span>';
+      faceEl.appendChild(bot);
+
+      return faceEl;
+    }
+
+    if (pageData.type === 'item') {
+      faceEl.classList.add('evidence-item');
+
+      const tab = document.createElement('div');
+      tab.className = 'leaf-tab';
+      tab.textContent = pageData.tab || '';
+      tab.style.left = (side === 'back' ? backTabLeft : frontTabLeft) + 'px';
+      faceEl.appendChild(tab);
+
+      const title = document.createElement('div');
+      title.className = 'pg-title';
+      title.textContent = pageData.name || '—';
+      faceEl.appendChild(title);
+
+      const imgWrap = document.createElement('div');
+      imgWrap.className = 'img-wrap';
+      if (pageData.image) {
+        const img = document.createElement('img');
+        img.src = pageData.image;
+        img.alt = pageData.name || '';
+        img.draggable = false;
+        img.addEventListener('error', () => {
+          imgWrap.classList.add('no-img');
+          imgWrap.innerHTML = pageData.name || '—';
+        });
+        imgWrap.appendChild(img);
+      } else {
+        imgWrap.classList.add('no-img');
+        imgWrap.textContent = pageData.name || '—';
+      }
+      faceEl.appendChild(imgWrap);
+
+      const num = document.createElement('div');
+      num.className = 'pg-num';
+      num.textContent = String(pageData.page || 0).padStart(2, '0');
+      faceEl.appendChild(num);
+
+      return faceEl;
+    }
+
+    if (pageData.type === 'end') {
+      faceEl.classList.add('end-page');
+      faceEl.innerHTML =
+        '<div class="end-stamp">CLOSED</div>' +
+        '<div class="end-line">END OF EVIDENCE FILE</div>' +
+        '<div class="end-note">DO NOT TAMPER — RETURN TO ARCHIVE</div>';
+      return faceEl;
+    }
+
+    return faceEl;
+  }
+
+  function flip(leaf) {
+    if (leaf._zTimer) { clearTimeout(leaf._zTimer); leaf._zTimer = null; }
+    leaf.style.zIndex = ++flipZ;
+    leaf.classList.add('flipped');
+  }
+  function unflip(leaf) {
+    if (leaf._zTimer) { clearTimeout(leaf._zTimer); leaf._zTimer = null; }
+    leaf.style.zIndex = ++flipZ;
+    leaf.classList.remove('flipped');
+    const orig = leaf.dataset.origZ;
+    leaf._zTimer = setTimeout(() => {
+      leaf.style.zIndex = orig;
+      leaf._zTimer = null;
+    }, 900);
+  }
+
+  function next() {
+    if (currentLeaf >= leaves.length) return;
+    flip(leaves[currentLeaf]);
+    currentLeaf++;
+  }
+  function prev() {
+    if (currentLeaf <= 0) return;
+    currentLeaf--;
+    unflip(leaves[currentLeaf]);
+  }
+
+  function openBook() {
+    if (busy || overlay.classList.contains('open')) return;
+    busy = true;
+    fileBtn.classList.add('opening');
+    overlay.classList.add('open');
+    setTimeout(() => book.classList.add('open'), 80);
+    setTimeout(() => { next(); busy = false; }, 480);
+  }
+
+  function closeBook() {
+    if (busy || !overlay.classList.contains('open')) return;
+    busy = true;
+
+    const toUnflip = currentLeaf;
+    for (let i = 0; i < toUnflip; i++) {
+      setTimeout(() => {
+        currentLeaf--;
+        unflip(leaves[currentLeaf]);
+      }, i * 110);
+    }
+    const lastUnflipEnd = toUnflip > 0 ? (toUnflip - 1) * 110 + 800 : 0;
+
+    setTimeout(() => book.classList.remove('open'), lastUnflipEnd);
+
+    setTimeout(() => {
+      overlay.classList.remove('open');
+      fileBtn.classList.remove('opening');
+      busy = false;
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'evidence-folder-closed' }, '*');
+      }
+    }, lastUnflipEnd + 700);
+  }
+
+  let downX = 0, downY = 0, downT = 0, tracking = false;
+
+  overlay.addEventListener('pointerdown', (e) => {
+    if (!overlay.classList.contains('open') || busy) return;
+    tracking = true;
+    downX = e.clientX; downY = e.clientY; downT = Date.now();
+  });
+
+  overlay.addEventListener('pointerup', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    if (busy) return;
+
+    const dx = e.clientX - downX;
+    const dy = e.clientY - downY;
+    const dt = Date.now() - downT;
+
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      dx < 0 ? next() : prev();
+      return;
+    }
+    if (dt < 300 && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+      const r = book.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right &&
+                     e.clientY >= r.top  && e.clientY <= r.bottom;
+      if (!inside) { closeBook(); return; }
+      (e.clientX > r.left + r.width / 2) ? next() : prev();
+    }
+  });
+
+  overlay.addEventListener('pointercancel', () => { tracking = false; });
+  overlay.addEventListener('dragstart', (e) => e.preventDefault());
+
+  document.addEventListener('keydown', (e) => {
+    if (!overlay.classList.contains('open') || busy) return;
+    if (e.key === 'Escape')      closeBook();
+    if (e.key === 'ArrowRight')  next();
+    if (e.key === 'ArrowLeft')   prev();
+  });
+
+  window.addEventListener('message', (e) => {
+    const data = e.data;
+    if (!data || data.type !== 'evidence-hand') return;
+    buildBook(data.payload || {});
+    requestAnimationFrame(() => setTimeout(openBook, 40));
+  });
+
+  const DEMO_HAND = {
+    playerName: 'Demo',
+    avatar: 'misc/avatar/avatar1.png',
+    means: [
+      { name: 'Axe',           image: 'misc/means/axe.png' },
+      { name: 'Poison',        image: 'misc/means/poison.png' },
+      { name: 'Venomous Snake',image: 'misc/means/venomoussnake.png' },
+      { name: 'Wire',          image: 'misc/means/wire.png' }
+    ],
+    clues: [
+      { name: 'Broken Bottle Glass', image: 'misc/means/brokenbottleglass.png' },
+      { name: 'Anesthetic',          image: 'misc/means/anesthetic.png' },
+      { name: 'Pillow',              image: 'misc/means/pillow.png' },
+      { name: 'Spear',               image: 'misc/means/spear.png' }
+    ]
+  };
+
+  if (!isEmbedded) {
+    buildBook(DEMO_HAND);
+    fileBtn.addEventListener('click', openBook);
+  }
+
+  window.openEvidenceFolder  = openBook;
+  window.closeEvidenceFolder = closeBook;
+  window.buildEvidenceBook   = buildBook;
+})();
+</script>
+</body>
+</html>
