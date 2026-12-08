@@ -2,9 +2,31 @@
   "rules": {
     "games": {
       "$roomId": {
+        // Anyone bisa baca room untuk join/spectate
         ".read": true,
-        ".write": true
+        
+        // Write dibatasi dengan validasi
+        ".write": true,
+        
+        // Validasi: room code harus 4 karakter
+        ".validate": "$roomId.matches(/^[A-Z0-9]{4}$/) && (newData.hasChildren(['hostId', 'players']) || !newData.exists())",
+        
+        "players": {
+          "$playerId": {
+            // Validasi player structure
+            ".validate": "newData.hasChildren(['id', 'name']) || !newData.exists()"
+          }
+        },
+        
+        "game": {
+          // Validasi game state structure  
+          ".validate": "newData.hasChildren(['phase']) || !newData.exists()"
+        }
       }
-    }
+    },
+    
+    // Prevent writes to root
+    ".write": false,
+    ".read": false
   }
 }
