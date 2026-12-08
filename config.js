@@ -38,6 +38,22 @@ const BLACK_FADE_MS = 450;
 /* ---------- Reconnection grace ---------- */
 const DISCONNECT_GRACE_SECONDS = 30;   /* how long to hold a slot after disconnect */
 const CLEANUP_INTERVAL_MS      = 5000; /* how often to sweep stale players */
+
+/* ============================================================
+   FINAL ROUND — fixed 60-second badge window on round 10.
+   ============================================================ */
+const FINAL_ROUND_BADGE_WINDOW = 60;
+
+/* ============================================================
+   ROUND TIMER — scales with player count
+   4-6 players  → 30-60s
+   7-10 players → 90-120s
+   11+ players  → capped at 120s
+   ============================================================ */
+function computeRoundDuration(playerCount){
+  return 300;
+}
+
 /* 🧪 DEBUG — when true, bot murderers never lock in a solution.
    Set to false for normal gameplay. */
 const DEBUG_BOT_MURDERER_HOLDS_SOLUTION = false;
@@ -83,47 +99,126 @@ const MEANS = [
 "Belt","Tie","Hose","Dog Chain"
 ];
 
+/* ============================================================
+   LOCATION SETS — 5 themed groups of 7 options each.
+   One set is randomly picked per game and shown as the
+   Location of Crime tile.
+   ============================================================ */
+const LOCATION_SETS = [
+  /* Set 1 — Lodging / transit */
+  ['Dormitory','Elevator','Hotel','House','Ship','Vacation Home','Unknown'],
+
+  /* Set 2 — Commercial */
+  ['Bank','Bookstore','Business','Office','Store','Supermarket','Unknown'],
+
+  /* Set 3 — Institutions */
+  ['Classroom','Construction Site','Hospital','Public Building','Restaurant','School','Unknown'],
+
+  /* Set 4 — Nightlife / open */
+  ['Alleyway','Bar','Cafetaria','Casino','Playground','Pub','Unknown'],
+
+  /* Set 5 — Outdoors */
+  ['Campsite','Common Outdoor Space','Forest','Park','Secluded Outdoor Space','Woods','Unknown']
+];
+
+/* ============================================================
+   SCENE OF CRIME TILES — 3 fixed starting tiles + 37 draw tiles
+   ============================================================ */
 const TILES = [
-  { id:'cause', name:'Cause of Death', fixed:true,
-    options:['Stabbing','Gunshot','Strangulation','Blunt Force','Poisoning','Drowning','Burning','Fall from Height'] },
+  /* ---------- fixed starting tiles (2) ---------- */
   { id:'location', name:'Location of Crime', fixed:true,
-    options:['Restaurant','Hotel','Office','Park','School','Hospital','Casino','Ship'] },
+    options: LOCATION_SETS[0] },
+
+  { id:'cause', name:'Cause of Death', fixed:true,
+    options:['Stabbing','Gunshot','Strangulation','Blunt Force','Poisoning','Cut'] },
+
+  /* ---------- drawn tiles ---------- */
+  { id:'blood', name:'Blood Splatter',
+    options:['A Few Drops','Pool of Blood','Smear','Spray Pattern','Trails','None'] },
   { id:'corpse', name:'Condition of the Corpse',
-    options:['Still Warm','Cold','Rigor Mortis','Dismembered','Burned','Frozen'] },
+    options:['Burned','Cold','Dismembered','Frozen','Rigor Mortis','Still Warm'] },
+  { id:'corpsecondition', name:'Corpse Condition',
+    options:['Decayed','Incomplete','Intact','Stiff','Still Warm','Twisted'] },
+  { id:'position', name:"Corpse's Position",
+    options:['Crouched','Face Down','Face Up','Hanging','Hidden','Seated'] },
+  { id:'day', name:'Day of Crime',
+    options:['Autumn','Spring','Summer','Weekend','Weekday','Winter'] },
+  { id:'duration', name:'Duration of Crime',
+    options:['Brief','Few Days','Gradual','Instantaneous','Prolonged','Unclear'] },
+  { id:'evidence', name:'Evidence Left Behind',
+    options:['Artistic','Natural','Personal','Synthetic','Unrelated','Written'] },
+  { id:'evidence2', name:'Evidence Left Behind 2',
+    options:['Bloody Handprint','Fingerprints','Footprints','Hair Strands','Torn Fabric','None'] },
+  { id:'impression', name:'General Impression',
+    options:['Common','Creative','Cruel','Horrible','Silly','Suspicious'] },
+  { id:'hint', name:'Hint on Corpse',
+    options:['All-over','Chest','Head','Limbs','Partial','None'] },
+  { id:'inprogress', name:'In Progress',
+    options:['Assembly','Dining','Entertainment','Relaxation','Trading','Visit'] },
+  { id:'motive', name:'Motive',
+    options:['Hatred','Jealousy','Justice','Love','Money','Power'] },
+  { id:'weapon', name:'Murder Weapon',
+    options:['Already at the Scene','Belonged to Killer','Difficult to Acquire','Easily Accessed','Missing','Unexpected'] },
+  { id:'weaponfound', name:'Murder Weapon Found',
+    options:['Hidden Nearby','In the Trash',"In Victim's Hand",'Not Found','On the Suspect','Washed Clean'] },
+  { id:'murdererpersonality', name:"Murderer's Personality",
+    options:['Arrogant','Fearful','Forceful','Greedy','Perverted','Serious'] },
+  { id:'bystander', name:'Noticed by Bystander',
+    options:['Action','Nothing','Prolonged Sound','Smell','Sudden Sound','Visual'] },
+  { id:'relation', name:'Relationship to Suspect',
+    options:['Acquaintance','Colleague','Family','Friend','Lover','Stranger'] },
+  { id:'scene', name:'Scene of the Crime',
+    options:['Blood Everywhere','Pristine','Ransacked','Signs of Struggle','Slightly Messy','Staged'] },
+  { id:'smell', name:'Smell in the Air',
+    options:['Chemical','Flowers','Food','Garbage','Human Waste','Perfume'] },
+  { id:'social', name:'Social Relationship',
+    options:['Colleagues','Employee','Friends','Lovers','Relatives','Strangers'] },
+  { id:'sounds', name:'Sounds Heard',
+    options:['Argument','Glass Breaking','Gunshot','Music','Scream','Silence'] },
+  { id:'scenestate', name:'State of the Scene',
+    options:['Ashes','Bits and Pieces','Cracked','Disorderly','Tidy','Water Stain'] },
+  { id:'incident', name:'Sudden Incident',
+    options:['Conflict','Fire','Loss of Valuables','Nothing','Power Failure','Scream'] },
+  { id:'behavior', name:"Suspect's Behavior",
+    options:['Aggressive','Avoiding Eye Contact','Calm','Crying','Nervous','Overly Helpful'] },
   { id:'time', name:'Time of Death',
     options:['Dawn','Morning','Noon','Afternoon','Evening','Midnight'] },
-  { id:'weather', name:'Weather',
-    options:['Clear','Rainy','Snowy','Foggy','Windy','Stormy'] },
-  { id:'occupation', name:"Victim's Occupation",
-    options:['Teacher','Doctor','Chef','Police Officer','Farmer','Student'] },
+  { id:'trace', name:'Trace at the Scene',
+    options:['Blood Stain','Bodily Fluid','Bruise','Fingerprint','Footprint','Scar'] },
   { id:'age', name:"Victim's Age",
     options:['Under 10','Teens','20s','30s','40s','50s or Older'] },
-  { id:'build', name:"Victim's Build",
-    options:['Frail','Slim','Average','Athletic','Heavy','Muscular'] },
-  { id:'expression', name:"Victim's Expression",
-    options:['Calm','Terrified','Angry','Surprised','Smiling','In Pain'] },
-  { id:'relation', name:'Relationship to Suspect',
-    options:['Stranger','Acquaintance','Friend','Family','Colleague','Lover'] },
-  { id:'blood', name:'Blood Splatter',
-    options:['None','A Few Drops','Smear','Spray Pattern','Pool of Blood','Trails'] },
-  { id:'evidence', name:'Evidence Left Behind',
-    options:['Fingerprints','Footprints','Bloody Handprint','Torn Fabric','Hair Strands','None'] },
-  { id:'sounds', name:'Sounds Heard',
-    options:['Scream','Gunshot','Glass Breaking','Argument','Music','Silence'] },
-  { id:'clothing', name:"Victim's Clothing",
-    options:['Formal Suit','Casual Wear','Uniform','Nightwear','Sportswear','Costume'] },
-  { id:'position', name:"Corpse's Position",
-    options:['Face Up','Face Down','Seated','Hanging','Crouched','Hidden'] },
-  { id:'scene', name:'Scene of the Crime',
-    options:['Pristine','Slightly Messy','Ransacked','Signs of Struggle','Blood Everywhere','Staged'] },
-  { id:'witnesses', name:'Witnesses',
-    options:['None','One Person','Several People','A Child','An Animal','Security Camera'] },
-  { id:'behavior', name:"Suspect's Behavior",
-    options:['Calm','Nervous','Aggressive','Crying','Overly Helpful','Avoiding Eye Contact'] },
-  { id:'weaponfound', name:'Murder Weapon Found?',
-    options:['Not Found','Hidden Nearby',"In Victim's Hand",'In the Trash','Washed Clean','On the Suspect'] },
+  { id:'build', name:"Victim's Build 1",
+    options:['Athletic','Average','Frail','Heavy','Muscular','Slim'] },
+  { id:'build2', name:"Victim's Build 2",
+    options:['Disfigured','Fit','Large','Short','Small','Tall'] },
+  { id:'clothing', name:"Victim's Clothing 1",
+    options:['Casual Wear','Costume','Formal Suit','Nightwear','Sportswear','Uniform'] },
+  { id:'clothing2', name:"Victim's Clothing 2",
+    options:['Bizarre','Elegant','Naked','Neat','Shabby','Untidy'] },
+  { id:'expression', name:"Victim's Expression 1",
+    options:['Angry','Calm','In Pain','Smiling','Surprised','Terrified'] },
+  { id:'expression2', name:"Victim's Expression 2",
+    options:['Angry','Blank','Frightened','In Pain','Peaceful','Struggling'] },
   { id:'habits', name:"Victim's Habits",
-    options:['Smoker','Drinker','Gambler','Fitness Freak','Bookworm','Workaholic'] }
+    options:['Bookworm','Drinker','Fitness Freak','Gambler','Smoker','Workaholic'] },
+  { id:'identity', name:"Victim's Identity",
+    options:['Child','Female','Male','Middle-Aged','Senior','Young Adult'] },
+  { id:'occupation', name:"Victim's Occupation 1",
+    options:['Chef','Doctor','Farmer','Police Officer','Student','Teacher'] },
+  { id:'occupation2', name:"Victim's Occupation 2",
+    options:['Boss','Professional','Retired','Student','Unemployed','Worker'] },
+  { id:'weather', name:'Weather',
+    options:['Clear','Foggy','Rainy','Snowy','Stormy','Windy'] },
+  { id:'weather2', name:'Weather (2)',
+    options:['Cold','Dry','Hot','Rainy','Stormy','Sunny'] },
+  { id:'witnesses', name:'Witnesses',
+    options:['A Child','An Animal','None','One Person','Security Camera','Several People'] }
+];
+
+/* Tiles bots consider worth swapping in when the FS draws one */
+const USEFUL_TILES = [
+  'sounds','blood','weaponfound','corpse','position','scene','behavior',
+  'smell','trace','witnesses','incident','motive'
 ];
 
 const MEANS_TO_CAUSE = {
@@ -165,5 +260,3 @@ const MEANS_TO_CAUSE = {
 
 const BOT_NAMES = ['Alfred','Beatrice','Claude','Diana','Edgar','Florence','Gustav','Helena',
   'Igor','Julia','Klaus','Lena','Marcus','Nadia','Oscar','Petra','Quinn','Rosa','Sigmund','Tessa'];
-
-const USEFUL_TILES = ['cause','sounds','blood','weaponfound','corpse','position','scene','behavior'];

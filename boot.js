@@ -14,6 +14,12 @@ function blog(...a){
   blog('me.roomId =', me.roomId);
   blog('db ready?', !!db);
 
+  // Preload avatars untuk performa lebih baik
+  if (window.preloadAvatars) {
+    blog('preloading avatars…');
+    window.preloadAvatars();
+  }
+
   render();
 
   if (!db) { blog('no db — home'); return; }

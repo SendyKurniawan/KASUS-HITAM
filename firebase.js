@@ -16,17 +16,13 @@ try {
 
 /* ============================================================
    PRESENCE / RECONNECTION
-   Each human player has { disconnected: bool, lastSeen: number }
-   on their players/{id} node. Firebase's onDisconnect() arms a
-   server-side write that flips `disconnected: true` the moment
-   the socket dies — even if the browser crashed. Clients sweep
-   stale players after the grace period.
    ============================================================ */
 
 let _presenceRef     = null;
 let _onDisconnectRef = null;
 let _cleanupTimer    = null;
 let _connListener    = null;
+let _roundTimerLoop  = null;
 
 function generateRoomCode(){
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -40,14 +36,12 @@ function startPresenceTracking(roomId, playerId){
   stopPresenceTracking();
   _presenceRef = db.ref('games/' + roomId + '/players/' + playerId);
 
-  /* arm the disconnect handler — fires the moment the socket dies */
   _onDisconnectRef = _presenceRef.onDisconnect();
   _onDisconnectRef.update({
     disconnected: true,
     lastSeen: firebase.database.ServerValue.TIMESTAMP
   });
 
-  /* mark ourselves as present right now */
   _presenceRef.update({
     disconnected: false,
     lastSeen: firebase.database.ServerValue.TIMESTAMP
@@ -62,8 +56,6 @@ function stopPresenceTracking(){
   _presenceRef = null;
 }
 
-/* Re-arm presence whenever the socket comes back online.
-   This covers mobile waking from background, wifi flapping, etc. */
 function watchConnectionState(){
   if (!db || _connListener) return;
   _connListener = db.ref('.info/connected').on('value', snap => {
@@ -88,9 +80,20 @@ function stopCleanupLoop(){
   }
 }
 
-/* Sweep players whose grace period has expired. Runs on every
-   connected client, but is a no-op unless someone is actually
-   over the grace window. */
+function startRoundTimerLoop(){
+  if (_roundTimerLoop) return;
+  _roundTimerLoop = setInterval(() => {
+    autoAdvanceRoundDueToTimeout().catch(()=>{});
+  }, 1000);
+}
+
+function stopRoundTimerLoop(){
+  if (_roundTimerLoop){
+    clearInterval(_roundTimerLoop);
+    _roundTimerLoop = null;
+  }
+}
+
 async function cleanupDisconnectedPlayers(){
   if (!db || !me.roomId || !room) return;
 
@@ -113,14 +116,12 @@ async function cleanupDisconnectedPlayers(){
   const updates = {};
   staleIds.forEach(id => { updates['players/' + id] = null; });
 
-  /* ---- host migration if the host was swept ---- */
   if (staleIds.includes(String(room.hostId))){
     const humanRemaining = remaining.filter(p => !p.isBot);
     const newHost = humanRemaining[0] || remaining[0];
     if (newHost) updates.hostId = newHost.id;
   }
 
-  /* ---- role transfer if a role-holder was swept ---- */
   if (S){
     const roleUpdates = {};
 
@@ -161,6 +162,9 @@ async function cleanupDisconnectedPlayers(){
     }
     if (S.witnessId && staleIds.includes(String(S.witnessId))){
       roleUpdates.witnessId = null;
+    }
+    if (S.accuseSession && staleIds.includes(String(S.accuseSession.accuserId))) {
+      roleUpdates.accuseSession = null;
     }
 
     Object.entries(roleUpdates).forEach(([k, v]) => {
@@ -239,15 +243,23 @@ async function leaveRoom(){
   stopBotLoop();
   stopVoteAutoAccept();
   stopCleanupLoop();
+  stopRoundTimerLoop();
   stopPresenceTracking();
   clearStartTransition();
   resetBlackTransition();
+  removeCinematicOverlay();
+  resetEndCinematic();
   gamePaused = false;
   homeIntroPlayed   = false;
   lobbyIntroPlayed  = false;
   setupIntroPlayed  = false;
   gameIntroPlayed   = false;
   menuPanel = null;
+
+  if (db && me.roomId && S && S.accuseSession
+      && String(S.accuseSession.accuserId) === String(me.id)) {
+    try { await db.ref('games/' + me.roomId + '/game/accuseSession').remove(); } catch(e){}
+  }
 
   if (roomRef && roomListener) { try { roomRef.off('value', roomListener); } catch(e){} }
   if (db && me.roomId && room) {
@@ -258,7 +270,8 @@ async function leaveRoom(){
   }
 
   roomRef = null; roomListener = null; room = null; S = null; me.roomId = null;
-  showRoleModal = false; accuseDraft = null;
+  showRoleModal = false;
+  accuseDraft = null;
   solutionDraft = { clue: null, means: null };
   lastGameKey = null; chatDraft = ''; murdererChatDraft = '';
   voteModalDismissed = false; lastVoteKey = null; voteAnimPlayed = false;
@@ -272,26 +285,25 @@ function attachRoomListener(roomId){
   if (roomRef && roomListener) { try { roomRef.off('value', roomListener); } catch(e){} }
   roomRef = db.ref('games/' + roomId);
   roomListener = roomRef.on('value', snap => {
-    /* guard against late snapshots from a room we've already left */
     if (me.roomId !== roomId) return;
 
     const data = snap.val();
 
-    /* Room was deleted (host left or everyone else is gone) */
     if (!data) {
       stopPresenceTracking();
       stopCleanupLoop();
+      stopRoundTimerLoop();
       roomRef = null; roomListener = null; room = null; S = null; me.roomId = null;
       saveIdentity();
       render();
       return;
     }
 
-    /* Were we removed by another client's cleanup sweep? */
     const stillInRoom = data.players && data.players[me.id];
     if (!stillInRoom) {
       stopPresenceTracking();
       stopCleanupLoop();
+      stopRoundTimerLoop();
       roomRef = null; roomListener = null; room = null; S = null; me.roomId = null;
       saveIdentity();
       alert('You were removed from the game (connection lost too long).');
@@ -302,13 +314,20 @@ function attachRoomListener(roomId){
     room = data;
     S = data.game || null;
 
+    if (!S || !S.accuseSession) {
+      accuseDraft = null;
+    }
+
     const gk = S ? (S.phase + ':' + (S.solution ? 'S' : '-') + ':' + S.round
                    + ':' + (S.pendingTile ? 'P' : '-')
                    + ':' + (S.pendingChoices ? 'C' + toArr(S.pendingChoices).length : '-')
                   ) : 'no-game';
     if (gk !== lastGameKey) {
       if (S && S.phase === 'setup') solutionDraft = { clue: null, means: null };
-      if (S && S.phase === 'result') { accuseDraft = null; showRoleModal = false; }
+      if (S && S.phase === 'result') {
+        accuseDraft = null;
+        showRoleModal = false;
+      }
       lastGameKey = gk;
     }
 
@@ -327,6 +346,14 @@ function attachRoomListener(roomId){
       gamePaused = true;
       beginStartTransition();
     }
+
+    /* End-game cinematic — fired only on a genuine transition into
+       'result', never on a fresh client that joined mid-result. */
+    if (previousPhase && previousPhase !== 'result' && currentPhase === 'result') {
+      if (S && S.result && S.result.winner) {
+        playEndCinematic(S.result.winner);   // 'murderer' | 'investigators'
+      }
+    }
     previousPhase = currentPhase;
 
     if (room && room.hostId === me.id && S) {
@@ -338,9 +365,8 @@ function attachRoomListener(roomId){
       if (S.vote) { maybeResolveVote(); }
     } else { stopBotLoop(); }
 
-    /* Every client runs the presence sweep so the game survives
-       even if the host is the one who vanished. */
     startCleanupLoop();
+    startRoundTimerLoop();
 
     render();
   }, err => {
@@ -351,7 +377,11 @@ function attachRoomListener(roomId){
 
 function resetBlackTransition(){
   blackTransitionLocked = false;
-  if (blackTransition) blackTransition.classList.remove('visible');
+  const blackEl = document.getElementById('black-transition');
+  if (blackEl) {
+    blackEl.classList.remove('visible');
+    blackEl.style.zIndex = '';
+  }
 }
 async function fadeToBlack(){
   if (!blackTransition) return;
@@ -367,6 +397,127 @@ async function fadeFromBlack(){
     if (blackTransition) blackTransition.classList.remove('visible');
     blackTransitionLocked = false;
   }, 900);
+}
+
+/* ============================================================
+   END-GAME CINEMATIC
+   fades to black → plays a result video (silent) → fades back
+     · winner 'murderer'       → misc/murdererwon.mp4
+     · winner 'investigators'  → misc/murdererlose.mp4
+   Hardened: try/finally guarantees the flag releases; a 90s
+   watchdog force-clears the overlay if the video hangs, so no
+   client can get stuck and miss the result screen.
+   ============================================================ */
+function resetEndCinematic(){
+  endCinematic.active = false;
+  endCinematic.played = false;
+  endCinematic.which  = null;
+  endCinematic.startedAt = null;
+}
+
+function removeCinematicOverlay(){
+  const existing = document.getElementById('cinematic-overlay');
+  if (existing) existing.remove();
+}
+
+async function playEndCinematic(winner){
+  if (!winner) return;
+  if (endCinematic.played || endCinematic.active) return;
+
+  const which = (winner === 'investigators') ? 'loss' : 'win';
+  const videoSrc = (which === 'loss')
+    ? 'misc/murdererlose.mp4'
+    : 'misc/murdererwon.mp4';
+
+  endCinematic.played = true;
+  endCinematic.active = true;
+  endCinematic.which  = which;
+  endCinematic.startedAt = Date.now();
+  gamePaused = true;
+
+  const blackEl = document.getElementById('black-transition');
+  let watchdog = null;
+
+  try {
+    /* 0. clear any modal so nothing paints above the black fade */
+    if (modalRoot) modalRoot.innerHTML = '';
+
+    /* 1. fade to black — force reflow so the transition always runs */
+    if (blackEl) {
+      blackEl.style.zIndex = '9999';
+      blackEl.classList.remove('visible');
+      void blackEl.offsetWidth;                 // force reflow
+      blackEl.classList.add('visible');
+    }
+    blackTransitionLocked = true;
+
+    /* wait out the 450ms fade + a short beat */
+    await sleep(BLACK_FADE_MS + 250);
+
+    /* 2. mount the cinematic overlay on top of the black */
+    removeCinematicOverlay();
+    const overlay = document.createElement('div');
+    overlay.id = 'cinematic-overlay';
+    overlay.innerHTML = `
+      <video id="end-cinematic-video" playsinline preload="auto" muted>
+        <source src="${videoSrc}" type="video/mp4">
+      </video>`;
+    document.body.appendChild(overlay);
+
+    const video = document.getElementById('end-cinematic-video');
+    if (video) {
+      video.muted  = true;
+      video.volume = 0;
+      video.setAttribute('muted', '');
+      video.setAttribute('playsinline', '');
+    }
+
+    /* 3. play the video, resolving on end / error / safety timeout */
+    await new Promise(resolve => {
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; resolve(); } };
+      if (video){
+        video.addEventListener('ended', finish);
+        video.addEventListener('error', finish);
+        video.play().catch(finish);
+        watchdog = setTimeout(finish, 90000);   // never stall more than 90s
+      } else {
+        finish();
+      }
+    });
+
+    /* 4. hold on the last frame briefly, then remove the overlay */
+    await sleep(500);
+    removeCinematicOverlay();
+
+  } catch (err) {
+    /* If anything throws (missing file, decode error, etc.),
+       fall through to the finally block so the result screen
+       still renders for this client. */
+    console.error('[cinematic] error:', err);
+    removeCinematicOverlay();
+  } finally {
+    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+
+    /* 5. render the result screen WHILE the black is still up */
+    endCinematic.active = false;
+    gamePaused = false;
+    try { render(); } catch (e) { console.error('[cinematic] render error:', e); }
+
+    /* one frame so the result screen paints behind the black */
+    await sleep(150);
+
+    /* 6. restore the black-transition z-index and fade out */
+    if (blackEl) {
+      blackEl.style.zIndex = '';
+      blackEl.classList.remove('visible');
+    }
+    blackTransitionLocked = false;
+
+    setTimeout(() => {
+      if (blackEl) blackEl.style.zIndex = '';
+    }, 900);
+  }
 }
 
 function clearStartTransition(){
@@ -409,6 +560,15 @@ async function finalizeStartTransition(){
   gamePaused = false;
   render();
   await fadeFromBlack();
+
+  if (room && room.hostId === me.id && S && S.phase === 'investigate') {
+    try {
+      const duration = S.roundDuration || 45;
+      await db.ref('games/' + me.roomId + '/game').update({
+        roundEndsAt: Date.now() + duration * 1000
+      });
+    } catch (e) { console.error('round timer seed failed:', e); }
+  }
 
   if (room && room.hostId === me.id && S) {
     const hasBots = toArr(room.players).some(p => p.isBot);

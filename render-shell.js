@@ -5,13 +5,16 @@
 function render(){
   if (fbError) return renderFbError();
 
+  /* Cinematic owns the screen — freeze normal rendering until it finishes */
+  if (endCinematic.active) return;
+
   if (!me.roomId) {
     removeLeaveButton();
     syncDebugPanel();
     return renderHome();
   }
 
-  syncLeaveButton();
+  removeLeaveButton();
 
   if (!room) { syncDebugPanel(); return renderLoading(); }
   if (!room.game) { syncDebugPanel(); return renderLobby(); }
@@ -92,42 +95,30 @@ function renderStartTransition(){
 
   const startCount = Math.max(1, startTransition.countdown);
 
-  app.innerHTML = `
-  <div class="menu-shell role-screen-shell">
-    <video class="menu-video" autoplay muted loop playsinline preload="auto" aria-hidden="true">
-      <source src="misc/mainmenu.mp4" type="video/mp4">
-    </video>
-
-    <canvas class="menu-static-canvas" id="menu-static-canvas" aria-hidden="true"></canvas>
-    <div class="menu-scanlines" aria-hidden="true"></div>
-    <div class="menu-vignette"  aria-hidden="true"></div>
-
-    <div class="menu-content">
-      <div class="role-screen-grid">
-
-        <div class="menu-eyebrow" style="justify-content:center;display:flex;">
-          🎬 The Investigation Begins
-        </div>
-
-        <div class="reveal-card ${info.cls} start-transition-card role-screen-card">
-          <div class="icon">${info.icon}</div>
-          <div class="role-name" style="color:${info.color}">${info.name}</div>
-          <p class="role-desc">${info.desc}</p>
-          ${secretHtml}
-          <div class="start-transition-timer">
-            <div class="start-transition-ring"><span id="start-countdown">${startCount}</span></div>
-            <div class="start-transition-text">
-              Game starting in <b id="start-countdown-inline">${startCount}</b> second${startCount !== 1 ? 's' : ''}…
-            </div>
-          </div>
-          <div class="start-transition-bar">
-            <div class="start-transition-bar-fill" style="animation-duration:${START_TRANSITION_SECONDS}s"></div>
-          </div>
-        </div>
-
-      </div>
+  const inner = `
+    <div class="menu-eyebrow" style="justify-content:center;display:flex;">
+      🎬 The Investigation Begins
     </div>
-  </div>`;
+
+    <div class="reveal-card ${info.cls} start-transition-card role-screen-card">
+      <div class="icon">${info.icon}</div>
+      <div class="role-name" style="color:${info.color}">${info.name}</div>
+      <p class="role-desc">${info.desc}</p>
+      ${secretHtml}
+      <div class="start-transition-timer">
+        <div class="start-transition-ring"><span id="start-countdown">${startCount}</span></div>
+        <div class="start-transition-text">
+          Game starting in <b id="start-countdown-inline">${startCount}</b> second${startCount !== 1 ? 's' : ''}…
+        </div>
+      </div>
+      <div class="start-transition-bar">
+        <div class="start-transition-bar-fill" style="animation-duration:${START_TRANSITION_SECONDS}s"></div>
+      </div>
+    </div>`;
+
+  app.innerHTML = menuShell(`<div class="role-screen-grid">${inner}</div>`, {
+    shellClass: 'role-screen-shell'
+  });
 
   initMenuStatic();
 }
@@ -144,77 +135,67 @@ function renderHome(){
     : menuPanel === 'rules' ? renderMenuRulesPanel()
     : '';
 
-  app.innerHTML = `
-  <div class="menu-shell ${playIntro ? 'intro-anim' : ''}">
-    <video class="menu-video" autoplay muted loop playsinline preload="auto" aria-hidden="true">
-      <source src="misc/mainmenu.mp4" type="video/mp4">
-    </video>
+  const inner = `
+    <div class="menu-grid">
 
-    <canvas class="menu-static-canvas" id="menu-static-canvas" aria-hidden="true"></canvas>
-    <div class="menu-scanlines" aria-hidden="true"></div>
-    <div class="menu-vignette"  aria-hidden="true"></div>
-
-    <div class="menu-content">
-      <div class="menu-grid">
-
-        <div class="menu-left">
-          <div class="menu-eyebrow">Case File · #2024-0917</div>
-          <h1 class="menu-title">BLACK CASE</h1>
-          <div class="menu-subtitle">Search For The Truth</div>
-          <p class="menu-tagline">
-            One of you killed them.<br>
-            All of you will lie.
-          </p>
-          <div class="menu-hint">— Begin the investigation —</div>
-        </div>
-
-        <div class="menu-right">
-          <div class="menu-name-block">
-            <label for="my-name">Detective Name</label>
-            <input id="my-name" maxlength="14"
-                   placeholder="Type your name…"
-                   value="${esc(me.name)}">
-          </div>
-
-          <nav class="menu-nav">
-            <button class="menu-item" data-act="create-room">
-              <span class="menu-num">01</span>
-              <span class="menu-icon">🎮</span>
-              <span class="menu-text">
-                <b>HOST A GAME</b>
-                <small>Create a room &amp; add bots</small>
-              </span>
-              <span class="menu-chev">›</span>
-            </button>
-
-            <button class="menu-item" data-act="menu-panel" data-panel="join">
-              <span class="menu-num">02</span>
-              <span class="menu-icon">🔗</span>
-              <span class="menu-text">
-                <b>JOIN A GAME</b>
-                <small>Enter a room code</small>
-              </span>
-              <span class="menu-chev">›</span>
-            </button>
-
-            <button class="menu-item" data-act="menu-panel" data-panel="rules">
-              <span class="menu-num">03</span>
-              <span class="menu-icon">📖</span>
-              <span class="menu-text">
-                <b>HOW TO PLAY</b>
-                <small>10 rounds · roles · rules</small>
-              </span>
-              <span class="menu-chev">›</span>
-            </button>
-          </nav>
-        </div>
-
+      <div class="menu-left">
+        <div class="menu-eyebrow">Case File · #2024-0917</div>
+        <h1 class="menu-title">BLACK CASE</h1>
+        <div class="menu-subtitle">Search For The Truth</div>
+        <p class="menu-tagline">
+          One of you killed them.<br>
+          All of you will lie.
+        </p>
+        <div class="menu-hint">— Begin the investigation —</div>
       </div>
 
-      <div class="menu-footer">v1.0 · Black Case: Search For The Truth</div>
-      ${panelHtml}
+      <div class="menu-right">
+        <div class="menu-name-block">
+          <label for="my-name">Detective Name</label>
+          <input id="my-name" maxlength="14"
+                 placeholder="Type your name…"
+                 value="${esc(me.name)}">
+        </div>
+
+        <nav class="menu-nav">
+          <button class="menu-item" data-act="create-room">
+            <span class="menu-num">01</span>
+            <span class="menu-icon">🎮</span>
+            <span class="menu-text">
+              <b>HOST A GAME</b>
+              <small>Create a room &amp; add bots</small>
+            </span>
+            <span class="menu-chev">›</span>
+          </button>
+
+          <button class="menu-item" data-act="menu-panel" data-panel="join">
+            <span class="menu-num">02</span>
+            <span class="menu-icon">🔗</span>
+            <span class="menu-text">
+              <b>JOIN A GAME</b>
+              <small>Enter a room code</small>
+            </span>
+            <span class="menu-chev">›</span>
+          </button>
+
+          <button class="menu-item" data-act="menu-panel" data-panel="rules">
+            <span class="menu-num">03</span>
+            <span class="menu-icon">📖</span>
+            <span class="menu-text">
+              <b>HOW TO PLAY</b>
+              <small>10 rounds · roles · rules</small>
+            </span>
+            <span class="menu-chev">›</span>
+          </button>
+        </nav>
+      </div>
+
     </div>
-  </div>`;
+
+    <div class="menu-footer">v1.0 · Black Case: Search For The Truth</div>
+    ${panelHtml}`;
+
+  app.innerHTML = menuShell(inner, { intro: playIntro });
   modalRoot.innerHTML = '';
 
   if (menuPanel === 'join') {
@@ -278,117 +259,107 @@ function renderLobby(){
   const canStart = players.length >= 4;
   const canAddBot = players.length < 12;
 
-  app.innerHTML = `
-  <div class="menu-shell ${playIntro ? 'intro-anim' : ''}">
-    <video class="menu-video" autoplay muted loop playsinline preload="auto" aria-hidden="true">
-      <source src="misc/mainmenu.mp4" type="video/mp4">
-    </video>
+  const inner = `
+    <div class="lobby-shell">
 
-    <canvas class="menu-static-canvas" id="menu-static-canvas" aria-hidden="true"></canvas>
-    <div class="menu-scanlines" aria-hidden="true"></div>
-    <div class="menu-vignette"  aria-hidden="true"></div>
+      <header class="lobby-header">
+        <div class="lobby-header-left">
+          <span class="menu-eyebrow">Case File · #${esc(me.roomId)}</span>
+        </div>
+        <div class="lobby-header-right">
+          <span class="pill gold">${players.length} / 12 PLAYERS</span>
+          ${isHost ? '<span class="pill green">👑 HOST</span>' : '<span class="pill">GUEST</span>'}
+        </div>
+      </header>
 
-    <div class="menu-content">
-      <div class="lobby-shell">
+      <div class="lobby-code-block">
+        <div class="lobby-code-label">Room Code</div>
+        <div class="lobby-code">${esc(me.roomId)}</div>
+        <button class="btn ghost sm" data-act="copy-code">📋 Copy Code</button>
+        <p class="muted small" style="margin:10px 0 0">
+          Share this code with friends so they can join the investigation.
+        </p>
+      </div>
 
-        <header class="lobby-header">
-          <div class="lobby-header-left">
-            <span class="menu-eyebrow">Case File · #${esc(me.roomId)}</span>
+      <div class="lobby-grid">
+
+        <div class="lobby-players-card">
+          <div class="lobby-card-title">
+            <span>🔎 Suspects in Custody</span>
+            <span class="lobby-card-count">${players.length}</span>
           </div>
-          <div class="lobby-header-right">
-            <span class="pill gold">${players.length} / 12 PLAYERS</span>
-            ${isHost ? '<span class="pill green">👑 HOST</span>' : '<span class="pill">GUEST</span>'}
+          <div class="lobby-player-list">
+            ${players.map(p => {
+              const isMe = String(p.id) === String(me.id);
+              const isHostP = p.id === room.hostId;
+              return `
+                <div class="lobby-player ${isMe ? 'me' : ''}">
+                  <span class="lobby-player-icon">${p.isBot ? '🤖' : '👤'}</span>
+                  <span class="lobby-player-name">
+                    ${esc(p.name)}
+                    ${isMe ? '<small>(you)</small>' : ''}
+                  </span>
+                  <span class="lobby-player-tags">
+                    ${isHostP ? '<span class="lobby-tag gold">HOST</span>' : ''}
+                    ${p.isBot ? '<span class="lobby-tag blue">BOT</span>' : '<span class="lobby-tag">READY</span>'}
+                  </span>
+                  ${isHost && p.isBot
+                    ? `<button class="lobby-remove" data-act="remove-bot" data-id="${esc(p.id)}" title="Remove bot">✕</button>`
+                    : ''}
+                </div>`;
+            }).join('')}
           </div>
-        </header>
-
-        <div class="lobby-code-block">
-          <div class="lobby-code-label">Room Code</div>
-          <div class="lobby-code">${esc(me.roomId)}</div>
-          <button class="btn ghost sm" data-act="copy-code">📋 Copy Code</button>
-          <p class="muted small" style="margin:10px 0 0">
-            Share this code with friends so they can join the investigation.
-          </p>
         </div>
 
-        <div class="lobby-grid">
-
-          <div class="lobby-players-card">
-            <div class="lobby-card-title">
-              <span>🔎 Suspects in Custody</span>
-              <span class="lobby-card-count">${players.length}</span>
-            </div>
-            <div class="lobby-player-list">
-              ${players.map(p => {
-                const isMe = String(p.id) === String(me.id);
-                const isHostP = p.id === room.hostId;
-                return `
-                  <div class="lobby-player ${isMe ? 'me' : ''}">
-                    <span class="lobby-player-icon">${p.isBot ? '🤖' : '👤'}</span>
-                    <span class="lobby-player-name">
-                      ${esc(p.name)}
-                      ${isMe ? '<small>(you)</small>' : ''}
-                    </span>
-                    <span class="lobby-player-tags">
-                      ${isHostP ? '<span class="lobby-tag gold">HOST</span>' : ''}
-                      ${p.isBot ? '<span class="lobby-tag blue">BOT</span>' : '<span class="lobby-tag">READY</span>'}
-                    </span>
-                    ${isHost && p.isBot
-                      ? `<button class="lobby-remove" data-act="remove-bot" data-id="${esc(p.id)}" title="Remove bot">✕</button>`
-                      : ''}
-                  </div>`;
-              }).join('')}
-            </div>
-          </div>
-
-          <div class="lobby-actions">
-            ${isHost ? `
-              <div class="lobby-action-card">
-                <div class="lobby-card-title">
-                  <span>🤖 Bot Seats</span>
-                  <span class="lobby-card-count">${botCount}</span>
-                </div>
-                <p class="muted small" style="margin:0 0 10px">
-                  Add AI investigators to fill empty seats.
-                </p>
-                <button class="btn blue" style="width:100%;padding:12px" data-act="add-bot" ${canAddBot ? '' : 'disabled'}>
-                  ${canAddBot ? '🤖 Add Bot' : 'Room is full (12)'}
-                </button>
+        <div class="lobby-actions">
+          ${isHost ? `
+            <div class="lobby-action-card">
+              <div class="lobby-card-title">
+                <span>🤖 Bot Seats</span>
+                <span class="lobby-card-count">${botCount}</span>
               </div>
-
-              <button class="lobby-start ${canStart ? 'ready' : 'not-ready'}"
-                      data-act="start-game" ${canStart ? '' : 'disabled'}>
-                <span class="lobby-start-icon">🔪</span>
-                <span class="lobby-start-text">
-                  <b>${canStart ? `START THE ${MAX_ROUNDS}-ROUND INVESTIGATION` : `NEED ${4 - players.length} MORE PLAYER${(4 - players.length) !== 1 ? 'S' : ''}`}</b>
-                  <small>${canStart
-                    ? (players.length >= 6 ? 'Accomplice &amp; Witness roles will be added' : 'Play as Murderer, FS, and Investigators')
-                    : 'Minimum 4 players to begin'}</small>
-                </span>
-                ${canStart ? '<span class="lobby-chev">›</span>' : ''}
+              <p class="muted small" style="margin:0 0 10px">
+                Add AI investigators to fill empty seats.
+              </p>
+              <button class="btn blue" style="width:100%;padding:12px" data-act="add-bot" ${canAddBot ? '' : 'disabled'}>
+                ${canAddBot ? '🤖 Add Bot' : 'Room is full (12)'}
               </button>
-            ` : `
-              <div class="lobby-waiting">
-                <div class="lobby-waiting-icon">⏳</div>
-                <div class="lobby-waiting-text">
-                  <b>WAITING FOR HOST</b>
-                  <small>The investigation will begin shortly</small>
-                </div>
-                <div class="lobby-waiting-dots">
-                  <span></span><span></span><span></span>
-                </div>
+            </div>
+
+            <button class="lobby-start ${canStart ? 'ready' : 'not-ready'}"
+                    data-act="start-game" ${canStart ? '' : 'disabled'}>
+              <span class="lobby-start-icon">🔪</span>
+              <span class="lobby-start-text">
+                <b>${canStart ? `START THE ${MAX_ROUNDS}-ROUND INVESTIGATION` : `NEED ${4 - players.length} MORE PLAYER${(4 - players.length) !== 1 ? 'S' : ''}`}</b>
+                <small>${canStart
+                  ? (players.length >= 6 ? 'Accomplice &amp; Witness roles will be added' : 'Play as Murderer, FS, and Investigators')
+                  : 'Minimum 4 players to begin'}</small>
+              </span>
+              ${canStart ? '<span class="lobby-chev">›</span>' : ''}
+            </button>
+          ` : `
+            <div class="lobby-waiting">
+              <div class="lobby-waiting-icon">⏳</div>
+              <div class="lobby-waiting-text">
+                <b>WAITING FOR HOST</b>
+                <small>The investigation will begin shortly</small>
               </div>
-            `}
-          </div>
-
-        </div>
-
-        <div class="lobby-footer">
-          <button class="btn ghost" data-act="leave-room">← Leave Room</button>
+              <div class="lobby-waiting-dots">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+          `}
         </div>
 
       </div>
-    </div>
-  </div>`;
+
+      <div class="lobby-footer">
+        <button class="btn ghost" data-act="leave-room">← Leave Room</button>
+      </div>
+
+    </div>`;
+
+  app.innerHTML = menuShell(inner, { intro: playIntro });
   modalRoot.innerHTML = '';
 
   initMenuStatic();

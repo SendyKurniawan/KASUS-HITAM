@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Black Case: Search For The Truth</title>
+<link href="https://fonts.googleapis.com/css2?family=Varela+Round&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="misc/profile.jpg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="image-optimization.css">
 </head>
 <body>
 <div id="app"></div>
@@ -14,6 +17,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 
+<!-- Image Optimization Scripts -->
+<script src="image-loader.js"></script>
+<script src="progressive-image.js"></script>
+<script src="image-render-helpers.js"></script>
+
 <script src="means.js"></script>
 <script src="clues.js"></script>
 
@@ -22,6 +30,7 @@
 <script src="firebase.js"></script>
 <script src="bots.js"></script>
 <script src="game.js"></script>
+<script src="ui-helpers.js"></script>
 <script src="render-modals.js"></script>
 <script src="render-shell.js"></script>
 <script src="render-game.js"></script>
@@ -98,13 +107,9 @@
     activeFrame = null;
   }
 
-  /* Every player can open every player's evidence folder.
-     Self-clicks open your own hand; clicks on others open theirs.
-     FS cards open the folder but show only the cover + CLOSED page
-     (they have no hand to reveal). */
   document.addEventListener('click', (e) => {
     if (activeFrame) return;
-    if (e.target.closest('[data-act]')) return;   /* skip accuse button etc. */
+    if (e.target.closest('[data-act]')) return;
     const el = e.target.closest(PLAYER_SELECTOR);
     if (!el) return;
     const playerId = el.dataset.playerId || el.getAttribute('data-player-id');
@@ -112,8 +117,6 @@
 
     const payload = buildPayloadForPlayer(playerId);
     if (!payload) return;
-
-    /* FS has no hand — no need to open a folder that would be empty */
     if (payload.isFS) return;
 
     openFolder(payload);

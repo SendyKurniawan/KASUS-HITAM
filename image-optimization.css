@@ -1,0 +1,105 @@
+﻿/* ============================================================
+   IMAGE OPTIMIZATION STYLES
+   Progressive loading, blur effects, dan animations
+   ============================================================ */
+
+/* Progressive Image Loading */
+.progressive-image-wrapper {
+  position: relative;
+  overflow: hidden;
+  background: var(--panel2);
+}
+
+.progressive-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: opacity 0.4s ease-in-out, filter 0.3s ease-in-out;
+}
+
+.progressive-image.loading {
+  opacity: 0.6;
+  filter: blur(10px);
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.progressive-image.loaded {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.progressive-image.error {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+/* Pulse animation untuk loading */
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.7; }
+}
+
+/* Skeleton screen untuk kartu */
+.card-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--panel) 0%,
+    var(--panel2) 50%,
+    var(--panel) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 10px;
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Loading spinner untuk gambar penting */
+.image-loading-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border: 3px solid rgba(255,255,255,0.1);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+/* Lazy load image container */
+.lazy-image-container {
+  position: relative;
+  min-height: 100px;
+}
+
+/* Optimize card images */
+.hand-card img,
+.tile-option img,
+.evidence-card img {
+  image-rendering: -webkit-optimize-contrast;
+  will-change: transform;
+}
+
+/* Reduce motion untuk users dengan preferensi */
+@media (prefers-reduced-motion: reduce) {
+  .progressive-image,
+  .card-skeleton,
+  .image-loading-spinner {
+    animation: none !important;
+    transition: none !important;
+  }
+  
+  .progressive-image.loading {
+    filter: blur(5px);
+  }
+}

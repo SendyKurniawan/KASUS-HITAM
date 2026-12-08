@@ -26,7 +26,7 @@ function drawFreshHandFor(excludePlayers){
   };
 }
 
-/* ---------- the floating panel ---------- */
+/* ---------- the floating panel (collapsed icon or expanded) ---------- */
 function renderDebugPanel(){
   if (!S || !room) return '';
   if (room.hostId !== me.id) return '';
@@ -37,9 +37,23 @@ function renderDebugPanel(){
 
   const isEarlyGame = S.phase === 'setup' || startTransition.active;
 
+  if (!debugPanelExpanded) {
+    return `
+      <button class="debug-toggle ${isEarlyGame ? 'debug-prominent' : ''}"
+              id="debug-panel"
+              data-act="debug-panel-toggle"
+              title="Debug tools">
+        🧪
+      </button>`;
+  }
+
   return `
     <div class="debug-panel ${isEarlyGame ? 'debug-prominent' : ''}" id="debug-panel">
-      <div class="debug-label">🧪 DEBUG · HOST ONLY</div>
+      <div class="debug-panel-head">
+        <div class="debug-label">🧪 DEBUG · HOST ONLY</div>
+        <button class="debug-collapse" data-act="debug-panel-toggle"
+                title="Collapse">✕</button>
+      </div>
       <div class="debug-row" style="margin-top:6px">
         <button class="debug-btn debug-btn-wide" data-act="open-roles-modal">
           ⚙️ Manage All Roles
@@ -194,7 +208,6 @@ async function debugSetPlayerRole(targetId, newRole){
   dbg('target', target.name, targetOld, '→', newRole,
       holder ? `| swap with ${holder.name}` : '| assign to empty slot');
 
-  /* ---------- swap or assign roles ---------- */
   if (holder){
     target.role = newRole;
     holder.role = targetOld;
@@ -215,9 +228,6 @@ async function debugSetPlayerRole(targetId, newRole){
     }
   }
 
-  /* ----------------------------------------------------------
-     NEW MURDERER → fresh hand; bots auto-pick, humans roll back
-     ---------------------------------------------------------- */
   let needsHumanPick = false;
 
   if (newRole === 'murderer'){
@@ -228,7 +238,6 @@ async function debugSetPlayerRole(targetId, newRole){
         target.hand.clue.length, 'clues');
 
     if (target.isBot){
-      /* bot picks their own solution right now */
       const freshMeans = toArr(target.hand.means);
       const freshClues = toArr(target.hand.clue);
       if (freshMeans.length && freshClues.length){
@@ -239,13 +248,11 @@ async function debugSetPlayerRole(targetId, newRole){
         dbg('bot murderer auto-picked:', _botSolution.means, '+', _botSolution.clue);
       }
     } else {
-      /* human murderer — let them choose */
       needsHumanPick = true;
       dbg('human murderer → will roll back to setup for pick');
     }
   }
 
-  /* if the target ended up as FS, empty their hand */
   if (newRole === 'fs'){
     target.hand = emptyHand();
     dbg('cleared FS hand for', target.name);
@@ -254,9 +261,6 @@ async function debugSetPlayerRole(targetId, newRole){
     holder.hand = emptyHand();
   }
 
-  /* ----------------------------------------------------------
-     recompute id slots
-     ---------------------------------------------------------- */
   const byRole = {};
   players.forEach(p => {
     const r = roleOf(p);
@@ -275,10 +279,8 @@ async function debugSetPlayerRole(targetId, newRole){
     ? shuffle([updates.murdererId, updates.accompliceId])
     : null;
 
-  /* ---------- solution handling ---------- */
   if (String(updates.murdererId) !== String(S.murdererId)){
     if (needsHumanPick){
-      /* human will pick — clear solution and roll back to setup */
       updates.solution       = null;
       updates.phase          = 'setup';
       updates.tiles          = toArr(S.tiles).map(t => ({ ...t, bullet: null }));
@@ -289,11 +291,9 @@ async function debugSetPlayerRole(targetId, newRole){
       updates.voteHistory    = [];
       dbg('mid-game human murderer swap → rolled back to setup');
     } else if (typeof _botSolution !== 'undefined'){
-      /* bot already picked — install its solution */
       updates.solution = _botSolution;
       dbg('solution replaced with bot pick');
     } else {
-      /* fallback — should not normally happen */
       updates.solution = null;
       dbg('warning: no solution available');
     }

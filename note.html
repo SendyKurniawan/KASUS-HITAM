@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Location of Crime Board</title>
+<link href="https://fonts.googleapis.com/css2?family=Varela+Round&display=swap" rel="stylesheet">
+<style>
+    /* Reset and base styles */
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    /* Corkboard Background & Viewport Control */
+    body {
+        /* Set the specific image URL here */
+        background-image: url('misc/corkboard.png');
+        background-size: contain; 
+        background-position: center center; 
+        background-repeat: no-repeat;
+        background-attachment: fixed; 
+        
+        /* Dark background to fill the letterbox space around the image */
+        background-color: #120f0c; 
+        
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        height: 100dvh; 
+        overflow: hidden; /* Strictly no scrolling */
+        font-family: 'Varela Round', sans-serif;
+    }
+
+    /* Grid Container for the 6 cards */
+    .board {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+        gap: 15px;
+        padding: 10px;
+        
+        width: 100%;
+        height: 100%;
+        max-width: 55vw; 
+        max-height: 55vh;
+        
+        justify-items: center;
+        align-items: center;
+        
+        /* MASSIVE SHIFT: Moves the whole grid up by 10% of the viewport height */
+        transform: translateY(-10vh);
+    }
+
+    /* The Paper Container */
+    .paper {
+        background-color: #fcfcfc;
+        width: clamp(140px, 14vw, 200px); 
+        padding: 22px 12px; 
+        position: relative;
+        border: 2px solid #111;
+        
+        box-shadow: 
+            0 12px 20px rgba(0, 0, 0, 0.8), 
+            0 0 10px rgba(0, 0, 0, 0.6),
+            inset 0 0 15px rgba(0, 0, 0, 0.05);
+        
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+        z-index: 2;
+        
+        /* Shifts the paper up slightly relative to the board */
+        transform: translateY(-2vh); 
+    }
+
+    /* Individual rotations to look pinned */
+    .paper:nth-child(1) { transform: translateY(-2vh) rotate(-2deg); }
+    .paper:nth-child(2) { transform: translateY(-2vh) rotate(1.5deg); }
+    .paper:nth-child(3) { transform: translateY(-2vh) rotate(-1deg); }
+    .paper:nth-child(4) { transform: translateY(-2vh) rotate(2deg); }
+    .paper:nth-child(5) { transform: translateY(-2vh) rotate(-1.5deg); }
+    .paper:nth-child(6) { transform: translateY(-2vh) rotate(1deg); }
+
+    /* Hover effect for the whole card */
+    .paper:hover {
+        /* Keeps the new translateY value so it doesn't jump down on hover */
+        transform: scale(1.05) translateY(-2vh) rotate(0deg);
+        box-shadow: 
+            0 15px 25px rgba(0, 0, 0, 0.9), 
+            0 0 15px rgba(255, 255, 255, 0.15);
+        z-index: 10;
+    }
+
+    /* The Pushpin */
+    .pin {
+        position: absolute;
+        /* Moved the pin higher up on the paper */
+        top: -10px; 
+        left: 50%;
+        transform: translateX(-50%);
+        width: 16px;
+        height: 16px;
+        background: #111;
+        border-radius: 50%;
+        box-shadow: 
+            2px 4px 5px rgba(0, 0, 0, 0.6),
+            inset -2px -2px 4px rgba(0, 0, 0, 0.9),
+            inset 2px 2px 4px rgba(255, 255, 255, 0.3);
+        z-index: 10;
+    }
+
+    .pin::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 3px;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.5);
+        border-radius: 50%;
+        filter: blur(1px);
+    }
+
+    /* The Title */
+    h1 {
+        font-size: clamp(0.6rem, 0.9vw, 0.8rem);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        text-align: center;
+        margin-bottom: 3px;
+        color: #111;
+    }
+
+    /* The thick line under the title */
+    .title-line {
+        height: 2px;
+        background-color: #111;
+        width: 100%;
+        margin-bottom: 4px;
+    }
+
+    /* The List */
+    ul {
+        list-style: none;
+    }
+
+    /* List Items */
+    li {
+        text-align: center;
+        padding: 5px 4px; 
+        font-size: clamp(0.5rem, 0.7vw, 0.65rem);
+        color: #111;
+        border-bottom: 1.5px solid #111;
+        cursor: pointer; 
+        position: relative; 
+        transition: all 0.2s ease; 
+        user-select: none; 
+    }
+
+    /* The Hover State & Selected State */
+    li:hover, li.selected {
+        background-color: #111;
+        color: #fff;
+    }
+
+    /* The White Dot on the Right (Hover & Selected) */
+    li:hover::after, li.selected::after {
+        content: '';
+        position: absolute;
+        right: 5px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 3px;
+        height: 3px;
+        background-color: #fff;
+        border-radius: 50%;
+    }
+
+    /* Media Query: Adjust for shorter/narrower screens */
+    @media (max-width: 900px), (max-height: 600px) {
+        .board {
+            max-width: 65vw;
+            max-height: 60vh;
+            gap: 10px;
+            transform: translateY(-5vh); /* Move up 5% on smaller screens */
+        }
+        .paper {
+            width: clamp(110px, 18vw, 150px);
+            padding: 18px 8px;
+        }
+        .paper:nth-child(1) { transform: translateY(-1vh) rotate(-2deg); }
+        .paper:nth-child(2) { transform: translateY(-1vh) rotate(1.5deg); }
+        .paper:nth-child(3) { transform: translateY(-1vh) rotate(-1deg); }
+        .paper:nth-child(4) { transform: translateY(-1vh) rotate(2deg); }
+        .paper:nth-child(5) { transform: translateY(-1vh) rotate(-1.5deg); }
+        .paper:nth-child(6) { transform: translateY(-1vh) rotate(1deg); }
+        
+        .paper:hover {
+            transform: scale(1.05) translateY(-1vh) rotate(0deg);
+        }
+        .pin {
+            top: -12px;
+            width: 14px;
+            height: 14px;
+        }
+        li {
+            padding: 4px 2px;
+        }
+    }
+</style>
+</head>
+<body>
+
+    <div class="board">
+        <!-- Cards are generated by the script below -->
+    </div>
+
+    <script>
+        // 1. Data for the cards
+        const locations = [
+            "Classroom",
+            "Construction Site",
+            "Hospital",
+            "Public Building",
+            "Restaurant",
+            "School",
+            "Unknown"
+        ];
+
+        const board = document.querySelector('.board');
+
+        // 2. Generate the 6 cards dynamically
+        for (let i = 0; i < 6; i++) {
+            const paperDiv = document.createElement('div');
+            paperDiv.className = 'paper';
+            
+            // Build the inner HTML of each card
+            let listHTML = '';
+            locations.forEach(loc => {
+                listHTML += `<li>${loc}</li>`;
+            });
+
+            paperDiv.innerHTML = `
+                <div class="pin"></div>
+                <h1>Location of Crime</h1>
+                <div class="title-line"></div>
+                <ul>
+                    ${listHTML}
+                </ul>
+            `;
+            
+            board.appendChild(paperDiv);
+        }
+
+        // 3. Make the items clickable
+        const allItems = document.querySelectorAll('.paper li');
+        
+        allItems.forEach(item => {
+            item.addEventListener('click', function() {
+                // Find the parent list of the clicked item
+                const parentList = this.closest('ul');
+                
+                // Remove 'selected' class from all other items in THIS specific card
+                parentList.querySelectorAll('li').forEach(sibling => {
+                    sibling.classList.remove('selected');
+                });
+                
+                // Add 'selected' class to the clicked item
+                this.classList.add('selected');
+                
+                // Optional: Log which one was clicked for game logic
+                console.log("Selected: " + this.textContent);
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test Image Optimization</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+  background: #0a0c11;
+  color: #e8ecf4;
+}
+.test-section {
+  margin: 30px 0;
+  padding: 20px;
+  background: #151a24;
+  border-radius: 12px;
+}
+.test-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 15px;
+  margin-top: 15px;
+}
+.card-wrapper {
+  background: #1d2431;
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+}
+.card-wrapper img {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.stats {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  background: rgba(224, 72, 58, 0.9);
+  padding: 15px;
+  border-radius: 10px;
+  font-size: 14px;
+  z-index: 1000;
+}
+.stats-item {
+  margin: 5px 0;
+}
+h1 { color: #4a9eff; }
+h2 { color: #e8b64c; margin-top: 0; }
+.muted { color: #8b95a8; font-size: 14px; }
+.loading { opacity: 0.5; filter: blur(5px); }
+.loaded { opacity: 1; filter: blur(0); transition: all 0.4s; }
+</style>
+</head>
+<body>
+
+<div class="stats" id="stats">
+  <strong>📊 Loading Stats</strong>
+  <div class="stats-item">Loaded: <span id="loaded-count">0</span></div>
+  <div class="stats-item">Total: <span id="total-count">0</span></div>
+  <div class="stats-item">Cache: <span id="cache-count">0</span></div>
+</div>
+
+<h1>🧪 Test Image Optimization</h1>
+<p class="muted">Scroll halaman ini untuk melihat lazy loading bekerja. Buka DevTools → Network tab untuk monitoring.</p>
+
+<div class="test-section">
+  <h2>Test 1: Lazy Loading Means Cards</h2>
+  <p class="muted">Gambar dimuat saat scroll mendekati viewport</p>
+  <div class="test-grid" id="means-grid"></div>
+</div>
+
+<div class="test-section">
+  <h2>Test 2: Lazy Loading Clue Cards</h2>
+  <p class="muted">Scroll ke bawah untuk memicu loading</p>
+  <div class="test-grid" id="clues-grid"></div>
+</div>
+
+<script src="image-loader.js"></script>
+<script src="progressive-image.js"></script>
+
+<script>
+// Sample means cards
+const sampleMeans = [
+  'Poison', 'Pistol', 'Rope', 'Kitchen Knife', 'Hammer', 
+  'Axe', 'Sword', 'Dagger', 'Crowbar', 'Wire'
+];
+
+// Sample clue cards
+const sampleClues = [
+  'Bloodstained Glove', 'Broken Watch', 'Chess Piece', 
+  'Cigarette Butt', 'Leather Diary', 'Gold Earring',
+  'Marble', 'Necklace', 'Playing Card', 'Red Scarf'
+];
+
+// Mock image maps
+const CARD_IMAGES = {};
+sampleMeans.forEach(name => {
+  const filename = name.toLowerCase().replace(/ /g, '');
+  CARD_IMAGES[name] = `misc/means/${filename}.png`;
+});
+
+const CLUE_IMAGES = {};
+sampleClues.forEach(name => {
+  const filename = name.toLowerCase().replace(/ /g, '');
+  CLUE_IMAGES[name] = `misc/clues/${filename}.png`;
+});
+
+// Stats tracking
+let loadedCount = 0;
+let totalCount = sampleMeans.length + sampleClues.length;
+
+function updateStats() {
+  document.getElementById('loaded-count').textContent = loadedCount;
+  document.getElementById('total-count').textContent = totalCount;
+}
+
+// Render means cards
+const meansGrid = document.getElementById('means-grid');
+sampleMeans.forEach(cardName => {
+  const src = CARD_IMAGES[cardName];
+  const wrapper = document.createElement('div');
+  wrapper.className = 'card-wrapper';
+  wrapper.innerHTML = `
+    <img 
+      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 600'%3E%3Crect fill='%23333' width='400' height='600'/%3E%3C/svg%3E"
+      data-src="${src}"
+      alt="${cardName}"
+      class="progressive-image loading"
+      loading="lazy"
+    />
+    <div style="margin-top:8px;font-size:13px;">${cardName}</div>
+  `;
+  meansGrid.appendChild(wrapper);
+  
+  const img = wrapper.querySelector('img');
+  img.addEventListener('load', () => {
+    if (img.src !== img.dataset.src) return;
+    loadedCount++;
+    updateStats();
+  });
+});
+
+// Render clue cards
+const cluesGrid = document.getElementById('clues-grid');
+sampleClues.forEach(cardName => {
+  const src = CLUE_IMAGES[cardName];
+  const wrapper = document.createElement('div');
+  wrapper.className = 'card-wrapper';
+  wrapper.innerHTML = `
+    <img 
+      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 600'%3E%3Crect fill='%23333' width='400' height='600'/%3E%3C/svg%3E"
+      data-src="${src}"
+      alt="${cardName}"
+      class="progressive-image loading"
+      loading="lazy"
+    />
+    <div style="margin-top:8px;font-size:13px;">${cardName}</div>
+  `;
+  cluesGrid.appendChild(wrapper);
+  
+  const img = wrapper.querySelector('img');
+  img.addEventListener('load', () => {
+    if (img.src !== img.dataset.src) return;
+    loadedCount++;
+    updateStats();
+  });
+});
+
+updateStats();
+
+// Log to console
+console.log('%c✅ Test page loaded', 'color:#3fbf7f;font-weight:700;font-size:16px');
+console.log('Total images:', totalCount);
+console.log('Open Network tab to see lazy loading in action!');
+</script>
+
+</body>
+</html>

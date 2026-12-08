@@ -8,7 +8,20 @@ function buildGameState(playersList){
     id: p.id, name: p.name, isBot: !!p.isBot,
     role: 'investigator', hand: { clue: [], means: [] }, badge: true
   }));
-  const order = shuffle(pObjs.map(p => p.id));
+
+  /* HOST IS ALWAYS THE FORENSIC SCIENTIST */
+  const allIds = pObjs.map(p => p.id);
+  const hostId = room && room.hostId;
+  const hostIsPlayer = hostId && allIds.some(id => String(id) === String(hostId));
+
+  let order;
+  if (hostIsPlayer) {
+    const others = allIds.filter(id => String(id) !== String(hostId));
+    order = [hostId, ...shuffle(others)];
+  } else {
+    order = shuffle(allIds);
+  }
+
   let k = 0;
   const fsId = order[k++];
   const murdererId = order[k++];
@@ -16,8 +29,6 @@ function buildGameState(playersList){
   if (n >= 6) accompliceId = order[k++];
   if (n >= 6) witnessId = order[k++];
 
-  /* 🧪 DEBUG — force the local player to be the accomplice.
-     Runs before the role assignment loop so it overrides the shuffle. */
   if (DEBUG_FORCE_ACCOMPLICE) {
     const meInRoom = pObjs.find(p => String(p.id) === String(me.id));
     if (meInRoom && meInRoom.id !== fsId && meInRoom.id !== murdererId) {
@@ -43,10 +54,22 @@ function buildGameState(playersList){
     p.hand.clue = clueDeck.slice(ci * 4, ci * 4 + 4); ci++;
     p.hand.means = meansDeck.slice(mi * 4, mi * 4 + 4); mi++;
   });
-  const startTiles = TILES.filter(t => t.fixed).map(t => ({ ...t, bullet: null }));
+
+  /* Location of Crime gets one of the 5 themed sets at random */
+  const chosenLocationSet = pickOne(LOCATION_SETS);
+  const startTiles = TILES.filter(t => t.fixed).map(t => {
+    if (t.id === 'location') {
+      return { ...t, options: chosenLocationSet.slice(), bullet: null };
+    }
+    return { ...t, bullet: null };
+  });
+
   const pool = TILES.filter(t => !t.fixed).map(t => t.id);
   const witnessPair = (accompliceId !== null && witnessId !== null)
     ? shuffle([murdererId, accompliceId]) : null;
+
+  const roundDuration = computeRoundDuration(n);
+
   return {
     phase: 'setup', players: pObjs,
     fsId, murdererId, accompliceId, witnessId, witnessPair,
@@ -54,7 +77,10 @@ function buildGameState(playersList){
     usedTileIds: startTiles.map(t => t.id), tilePool: pool,
     pendingChoices: null, pendingTile: null,
     vote: null, voteAttempts: 0, voteHistory: [],
-    chatter: null, murdererChat: null, result: null
+    accuseSession: null,
+    chatter: null, murdererChat: null, result: null,
+    roundDuration,
+    roundEndsAt: null
   };
 }
 
@@ -65,8 +91,10 @@ async function startGame(){
   clearStartTransition();
   resetBlackTransition();
   previousPhase = null;
-    gamePaused = false;
+  gamePaused = false;
   murdererChatDraft = '';
+  accuseDraft = null;
+  resetEndCinematic();
   if (typeof resetDebugBotNotified === 'function') resetDebugBotNotified();
   const gs = buildGameState(playersList);
   await db.ref('games/' + me.roomId + '/game').set(gs);
@@ -82,10 +110,12 @@ async function startNewGame(){
   gamePaused = false;
   const gs = buildGameState(playersList);
   solutionDraft = { clue: null, means: null };
-  accuseDraft = null; showRoleModal = false;
+  accuseDraft = null;
+  resetEndCinematic();
+  showRoleModal = false;
   chatDraft = ''; murdererChatDraft = '';
   voteModalDismissed = false; lastVoteKey = null; voteAnimPlayed = false;
-    currentSwipePage = 0;
+  currentSwipePage = 0;
   currentSetupSwipePage = 0;
   if (typeof resetDebugBotNotified === 'function') resetDebugBotNotified();
   await db.ref('games/' + me.roomId + '/game').set(gs);
@@ -155,6 +185,7 @@ async function advanceRound(){
   if (room.hostId !== me.id) return;
   const round = S.round || 1;
   if (round >= MAX_ROUNDS) return;
+
   const tiles = toArr(S.tiles);
   const useChoices = tiles.length >= CHOICE_THRESHOLD;
   const n = useChoices ? CHOICE_COUNT : 1;
@@ -163,10 +194,17 @@ async function advanceRound(){
   const used = new Set(toArr(S.usedTileIds));
   candidates.forEach(c => used.add(c.id));
   const newUsed = Array.from(used);
+
+  const roundSeconds = newRound >= MAX_ROUNDS
+    ? FINAL_ROUND_BADGE_WINDOW
+    : (S.roundDuration || 300);
+  const newEndsAt = Date.now() + roundSeconds * 1000;
+
   if (!candidates.length) {
     await db.ref('games/' + me.roomId + '/game').update({
       round: newRound, pendingChoices: null, pendingTile: null,
-      vote: null, voteAttempts: 0, voteHistory: []
+      vote: null, voteAttempts: 0, voteHistory: [],
+      roundEndsAt: newEndsAt
     });
     await pushChatter(`🔬 Round ${newRound} begins.`);
     return;
@@ -176,27 +214,106 @@ async function advanceRound(){
     await db.ref('games/' + me.roomId + '/game').update({
       round: newRound, tiles: [...tiles, candidates[0]], usedTileIds: newUsed,
       pendingChoices: null, pendingTile: null,
-      vote: null, voteAttempts: 0, voteHistory: []
+      vote: null, voteAttempts: 0, voteHistory: [],
+      roundEndsAt: newEndsAt
     });
     await pushChatter(`🔬 Round ${newRound} begins — a new Scene tile is revealed: ${candidates[0].name}.`);
   } else if (candidates.length === 1 && boardFull) {
     await db.ref('games/' + me.roomId + '/game').update({
       round: newRound, pendingChoices: null, pendingTile: candidates[0],
-      usedTileIds: newUsed, vote: null, voteAttempts: 0, voteHistory: []
+      usedTileIds: newUsed, vote: null, voteAttempts: 0, voteHistory: [],
+      roundEndsAt: newEndsAt
     });
     await pushChatter(`🔬 Round ${newRound} begins — a new Scene tile was drawn: ${candidates[0].name}.`);
   } else {
     await db.ref('games/' + me.roomId + '/game').update({
       round: newRound, pendingChoices: candidates, pendingTile: null,
-      usedTileIds: newUsed, vote: null, voteAttempts: 0, voteHistory: []
+      usedTileIds: newUsed, vote: null, voteAttempts: 0, voteHistory: [],
+      roundEndsAt: newEndsAt
     });
     await pushChatter(`🔬 Round ${newRound} begins — the FS will choose 1 of ${candidates.length} new Scene tiles.`);
   }
 }
 
+/* ============================================================
+   ROUND TIMER — host-side auto-advance when the clock expires.
+   Before advancing, any unfinished FS action is auto-resolved.
+   FINAL ROUND (round 10): a single 60-second window. When the
+   clock hits 0 the case closes — Murderer Escapes.
+   ============================================================ */
+async function autoAdvanceRoundDueToTimeout(){
+  if (!S || !room) return;
+  if (room.hostId !== me.id) return;
+  if (S.phase !== 'investigate') return;
+  if (S.vote) return;
+  if (S.accuseSession) return;
+
+  const endsAt = S.roundEndsAt;
+  if (!endsAt || Date.now() < endsAt) return;
+
+  const round = S.round || 1;
+
+  /* --- 1. FS never picked a SOC from the offered choices --- */
+  if (S.pendingChoices) {
+    const choices = toArr(S.pendingChoices);
+    if (choices.length) {
+      const picked = pickOne(choices);
+      await pushChatter(`⏱️ Time's up — the FS auto-picked ${picked.name}.`);
+      await chooseCandidate(picked.id);
+      return;
+    }
+  }
+
+  /* --- 2. FS never resolved a pending tile --- */
+  if (S.pendingTile) {
+    const pt = S.pendingTile;
+    const tiles = toArr(S.tiles);
+    let idx = -1;
+    for (let i = 0; i < tiles.length; i++) {
+      if (!tiles[i].fixed) { idx = i; break; }
+    }
+    if (idx >= 0 && Math.random() < 0.5) {
+      await pushChatter(`⏱️ Time's up — the FS auto-swapped in ${pt.name}.`);
+      await replaceWithPending(idx);
+    } else {
+      await pushChatter(`⏱️ Time's up — the FS auto-discarded the new tile.`);
+      await discardPending();
+    }
+    return;
+  }
+
+  /* --- 3. FS never finished placing bullets --- */
+  const tiles = toArr(S.tiles);
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i].bullet === null || tiles[i].bullet === undefined) {
+      const oi = randInt(tiles[i].options.length);
+      await placeBullet(i, oi);
+      return;
+    }
+  }
+
+  /* --- 4. Round 10 → game over; else advance --- */
+  if (round >= MAX_ROUNDS) {
+    await pushChatter(`⏱️ Final round expired — The Murderer Escapes!`);
+    await db.ref('games/' + me.roomId + '/game').update({
+      phase: 'result',
+      result: {
+        winner: 'murderer',
+        title: 'The Murderer Escapes!',
+        reason: `The final 60-second window closed without a correct accusation.`
+      }
+    });
+    return;
+  }
+
+  await pushChatter(`⏱️ Round ${round} timer expired — advancing to Round ${round + 1}.`);
+  await advanceRound();
+}
+
 async function startVote(){
   if (!S || !room) return;
   if (S.vote) return;
+  if (S.accuseSession) return;
   if (S.pendingTile || S.pendingChoices) return;
   const unplaced = toArr(S.tiles).filter(t => t.bullet === null || t.bullet === undefined).length;
   if (unplaced > 0) return;
@@ -268,14 +385,6 @@ async function maybeResolveVote(){
   finally { resolvingVote = false; }
 }
 
-async function endUnsolved(){
-  if (!S || room.hostId !== me.id) return;
-  await db.ref('games/' + me.roomId + '/game').update({
-    phase: 'result',
-    result: { winner: 'murderer', title: 'The Murderer Escapes!', reason: `Nobody solved the crime in ${MAX_ROUNDS} rounds.` }
-  });
-}
-
 async function submitAccusation(accuserId, targetId, clue, means){
   if (!S) return;
   const target = byId(targetId);
@@ -286,9 +395,11 @@ async function submitAccusation(accuserId, targetId, clue, means){
                && (means === S.solution.means);
   if (correct) {
     if (S.witnessId) {
+      await pushChatter(`✅ ${accuser.name} named the murderer! The Witness gets one final guess…`);
       await db.ref('games/' + me.roomId + '/game').update({ phase: 'witnessGuess' });
       return;
     }
+    await pushChatter(`🏆 CASE CLOSED — ${accuser.name} named the murderer, the evidence and the weapon. Investigators win!`);
     await db.ref('games/' + me.roomId + '/game').update({
       phase: 'result',
       result: { winner: 'investigators', title: 'Investigators Win!',
@@ -296,9 +407,12 @@ async function submitAccusation(accuserId, targetId, clue, means){
     });
     return;
   }
+
+  /* false accusation */
   const players = toArr(S.players).map(p => p.id === accuserId ? { ...p, badge: false } : p);
   const stillHasBadge = players.some(p => p.badge && p.id !== S.fsId);
   if (!stillHasBadge) {
+    await pushChatter(`💀 Every badge was burned on false accusations — The Murderer Escapes!`);
     await db.ref('games/' + me.roomId + '/game').update({
       players, phase: 'result',
       result: { winner: 'murderer', title: 'The Murderer Escapes!',
@@ -306,19 +420,23 @@ async function submitAccusation(accuserId, targetId, clue, means){
     });
     return;
   }
+  await pushChatter(`❌ ${accuser.name}'s accusation was wrong — their badge is spent.`);
   await db.ref('games/' + me.roomId + '/game').update({ players });
 }
 
 async function submitWitnessGuess(guessId){
   if (!S) return;
   const correct = (guessId === S.witnessId);
+  const guesser = byId(S.murdererId);
   if (correct) {
+    await pushChatter(`👁️ ${guesser ? guesser.name : 'The Murderer'} identified the Witness — The Murderer Escapes!`);
     await db.ref('games/' + me.roomId + '/game').update({
       phase: 'result',
       result: { winner: 'murderer', title: 'The Murderer Escapes!',
         reason: 'The Murderer correctly identified the Witness — the case collapses.' }
     });
   } else {
+    await pushChatter(`🏆 ${guesser ? guesser.name : 'The Murderer'} guessed wrong — Investigators win!`);
     await db.ref('games/' + me.roomId + '/game').update({
       phase: 'result',
       result: { winner: 'investigators', title: 'Investigators Win!',
@@ -354,7 +472,7 @@ async function pushChatter(text, opts){
 }
 
 /* ============================================================
-   MURDERER CHAT (private, murderer + accomplice only, setup phase)
+   MURDERER CHAT (private)
    ============================================================ */
 async function pushMurdererChat(text, opts){
   if (!db || !me.roomId) return;

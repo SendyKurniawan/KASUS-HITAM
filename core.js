@@ -70,8 +70,11 @@ let startTransition = { active: false, countdown: START_TRANSITION_SECONDS, time
 let startTransitionRendered = false;
 let blackTransitionLocked = false;
 
+let endCinematic = { active: false, played: false, which: null, startedAt: null };
+
 let gamePaused = false;
 let debugRolesModalOpen = false;
+let debugPanelExpanded = false;
 
 let voteAutoAcceptTimer = null;
 let voteAutoAcceptSecondsLeft = 0;
@@ -87,9 +90,94 @@ let db = null;
 let fbError = null;
 
 /* ============================================================
-   IDENTITY — persists across reloads AND tab close/reopen
-   Stored in localStorage so reconnection survives everything
-   except an explicit "leave room" or cleared browser data.
+   FLOATING WINDOW STATE — chat + solution
+   Desktop: free-floating draggable windows.
+   Mobile (<= 700px): docked to the bottom of the viewport,
+   only minimizable (no dragging).
+   ============================================================ */
+let chatWindow = { x: null, y: null, minimized: false };
+let solWindow  = { x: null, y: null, minimized: false };
+
+const CHAT_WINDOW_KEY = 'blackcase_chat_window_v3';
+const SOL_WINDOW_KEY  = 'blackcase_sol_window_v3';
+
+const MOBILE_BREAKPOINT = 700;
+function isMobileLayout(){
+  return window.innerWidth <= MOBILE_BREAKPOINT;
+}
+
+function loadWindowState(key, target){
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const stored = JSON.parse(raw);
+    if (stored && typeof stored === 'object'){
+      if (typeof stored.x === 'number') target.x = stored.x;
+      if (typeof stored.y === 'number') target.y = stored.y;
+      if (typeof stored.minimized === 'boolean') target.minimized = stored.minimized;
+    }
+  } catch(e){}
+}
+function saveChatWindow(){ try { localStorage.setItem(CHAT_WINDOW_KEY, JSON.stringify(chatWindow)); } catch(e){} }
+function saveSolWindow (){ try { localStorage.setItem(SOL_WINDOW_KEY,  JSON.stringify(solWindow )); } catch(e){} }
+
+loadWindowState(CHAT_WINDOW_KEY, chatWindow);
+loadWindowState(SOL_WINDOW_KEY,  solWindow );
+
+const WINDOW_KEEP_VISIBLE_X = 60;
+const WINDOW_KEEP_VISIBLE_Y = 36;
+
+const BOTTOM_OFFSET_CHAT = 120;
+const BOTTOM_OFFSET_SOL  = 80;
+
+function placeWindow(elId, state, defaultCorner){
+  if (isMobileLayout()) return;
+
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const w = el.offsetWidth  || 320;
+  const h = el.offsetHeight || 280;
+
+  if (state.x === null || state.y === null){
+    if (defaultCorner === 'bottom-right'){
+      state.x = Math.max(8, window.innerWidth  - w - 24);
+      state.y = Math.max(8, window.innerHeight - h - BOTTOM_OFFSET_CHAT);
+    } else if (defaultCorner === 'bottom-left'){
+      state.x = 24;
+      state.y = Math.max(8, window.innerHeight - h - BOTTOM_OFFSET_SOL);
+    } else {
+      state.x = Math.max(8, window.innerWidth - w - 24);
+      state.y = 70;
+    }
+  }
+
+  const minX = WINDOW_KEEP_VISIBLE_X - w;
+  const maxX = window.innerWidth  - WINDOW_KEEP_VISIBLE_X;
+  const minY = 0;
+  const maxY = window.innerHeight - WINDOW_KEEP_VISIBLE_Y;
+
+  state.x = Math.max(minX, Math.min(maxX, state.x));
+  state.y = Math.max(minY, Math.min(maxY, state.y));
+
+  el.style.left = state.x + 'px';
+  el.style.top  = state.y + 'px';
+  el.style.right = 'auto';
+  el.style.bottom = 'auto';
+}
+
+function applyChatWindowPosition(){ placeWindow('chat-window', chatWindow, 'bottom-right'); }
+function applySolWindowPosition (){ placeWindow('sol-window',  solWindow,  'bottom-left');  }
+function applyWindowPositions(){
+  applyChatWindowPosition();
+  applySolWindowPosition();
+}
+
+window.addEventListener('resize', () => {
+  applyWindowPositions();
+});
+
+/* ============================================================
+   IDENTITY
    ============================================================ */
 const IDENTITY_KEY = 'blackcase_me_v1';
 
@@ -100,10 +188,9 @@ function loadIdentity(){
     if (stored && stored.id){
       me.id     = stored.id;
       me.name   = stored.name || '';
-      /* restore roomId so reload re-attaches to the same room */
       me.roomId = stored.roomId || null;
     }
-  } catch(e){ /* ignore corrupt storage */ }
+  } catch(e){}
 
   if (!me.id){
     me.id = 'p_' + Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
@@ -116,7 +203,7 @@ function saveIdentity(){
     localStorage.setItem(IDENTITY_KEY, JSON.stringify({
       id:     me.id,
       name:   me.name,
-      roomId: me.roomId      /* ← was missing before */
+      roomId: me.roomId
     }));
   } catch(e){}
 }
@@ -142,14 +229,30 @@ function getRoleInfo(role){
 /* ---------- Modal dispatcher ---------- */
 function updateModals(){
   if (debugRolesModalOpen && S) { renderDebugRolesModal(); return; }
-  if (accuseDraft && S) { renderAccuseModal(); return; }
+
+  if (S && S.accuseSession) {
+    if (S.accuseSession.reviewOpen) { renderAccuseReviewModal(); return; }
+    renderAccuseModal(); return;
+  }
+
   if (showRoleModal && S) { renderRoleModal(); return; }
+
   if (S && S.vote && !voteModalDismissed) { renderVoteModal(); return; }
+
+  if (S && S.pendingChoices
+      && String(me.id) === String(S.fsId)
+      && !S.vote
+      && !startTransition.active
+      && !blackTransitionLocked) {
+    renderTilePickModal();
+    return;
+  }
+
   modalRoot.innerHTML = '';
 }
 
 /* ============================================================
-   EXTERNAL API — consumed by the evidence-folder loader
+   EXTERNAL API
    ============================================================ */
 window.getGameState = () => S;
 
@@ -164,10 +267,9 @@ window.__getMyRole = () => {
 };
 
 window.__canViewAllHands = () => canViewAllHands(getMyRole());
+
 /* ============================================================
-   MENU STATIC — canvas-driven TV noise (per-pixel, ~20fps)
-   Renders into a small offscreen-sized canvas that's scaled up
-   via CSS pixelated rendering, giving chunky, authentic CRT grain.
+   MENU STATIC
    ============================================================ */
 let _menuStaticRAF = null;
 let _menuStaticCanvas = null;
@@ -184,14 +286,12 @@ function initMenuStatic() {
   const canvas = document.getElementById('menu-static-canvas');
   if (!canvas) return;
 
-  /* stop any previous loop before starting a new one */
   if (_menuStaticRAF) {
     cancelAnimationFrame(_menuStaticRAF);
     _menuStaticRAF = null;
   }
   _menuStaticCanvas = canvas;
 
-  /* low resolution — the chunky look comes from scaling this up */
   const W = 320;
   const H = 180;
   canvas.width  = W;
@@ -202,23 +302,21 @@ function initMenuStatic() {
   const data = img.data;
 
   let last = 0;
-  const FPS_MS = 50;   /* ~20fps — enough churn, cheap on CPU */
+  const FPS_MS = 50;
 
   const draw = (now) => {
-    /* if the canvas was detached (screen changed), stop the loop */
     if (!_menuStaticCanvas || !_menuStaticCanvas.isConnected) {
       _menuStaticRAF = null;
       return;
     }
     if (now - last >= FPS_MS) {
       last = now;
-      /* fill the whole buffer with random grayscale pixels */
       for (let i = 0; i < data.length; i += 4) {
         const v = (Math.random() * 255) | 0;
-        data[i]     = v;   /* R */
-        data[i + 1] = v;   /* G */
-        data[i + 2] = v;   /* B */
-        data[i + 3] = 255; /* A */
+        data[i]     = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
     }
@@ -227,29 +325,39 @@ function initMenuStatic() {
 
   _menuStaticRAF = requestAnimationFrame(draw);
 }
+
 /* ============================================================
-   GLOBAL LEAVE BUTTON — visible on every screen while in a room
+   GLOBAL LEAVE BUTTON
    ============================================================ */
 function syncLeaveButton(){
-  const existing = document.getElementById('global-leave-btn');
-
-  /* hide outside of a room */
-  if (!me.roomId){
-    if (existing) existing.remove();
-    return;
-  }
-  if (existing) return;   /* already on screen */
-
-  const btn = document.createElement('button');
-  btn.id = 'global-leave-btn';
-  btn.className = 'global-leave-btn';
-  btn.setAttribute('data-act', 'leave-room-confirm');
-  btn.title = 'Leave the room';
-  btn.innerHTML = '✕ LEAVE';
-  document.body.appendChild(btn);
+  removeLeaveButton();
 }
 
 function removeLeaveButton(){
   const existing = document.getElementById('global-leave-btn');
   if (existing) existing.remove();
 }
+
+/* ============================================================
+   ROUND TIMER DISPLAY
+   ============================================================ */
+let _roundTimerDisplayInterval = null;
+
+function startRoundTimerDisplay(){
+  if (_roundTimerDisplayInterval) return;
+  _roundTimerDisplayInterval = setInterval(() => {
+    if (!S || !S.roundEndsAt || S.phase !== 'investigate') return;
+    const els = document.querySelectorAll('.round-timer-num');
+    if (!els.length) return;
+    const secondsLeft = Math.max(0, Math.ceil((S.roundEndsAt - Date.now()) / 1000));
+    els.forEach(el => { el.textContent = secondsLeft; });
+    const pill = document.getElementById('round-timer-pill');
+    if (pill) {
+      pill.classList.remove('red', 'gold');
+      if (secondsLeft <= 10)      pill.classList.add('red');
+      else if (secondsLeft <= 30) pill.classList.add('gold');
+    }
+  }, 500);
+}
+
+startRoundTimerDisplay();
